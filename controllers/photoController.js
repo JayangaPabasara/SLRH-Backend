@@ -1,0 +1,351 @@
+import { v4 as uuidv4 } from "uuid";
+import { PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
+import s3 from "../utils/s3.js";
+import Photo from "../models/photo.js";
+import sharp from "sharp";
+
+const BUCKET_NAME = process.env.S3_BUCKET_NAME;
+const CDN_URL = "https://d1e47042byy34l.cloudfront.net";
+
+// Upload Photo Gallery
+const uploadGallery = async (req, res) => {
+  const { title, description, category, tags, visibility, highlight } =
+    req.body;
+
+  try {
+    // Check if the user is an admin or photo grapher
+    if (
+      !req.user ||
+      (req.user.role !== "Admin" && req.user.role !== "Photographer")
+    ) {
+      return res.status(403).json({
+        message: "Access denied. Admins and Photographers only.",
+      });
+    }
+
+    if (!req.files || req.files.length === 0) {
+      return res.status(400).json({ error: "No pictures uploaded" });
+    }
+
+    const picturePromises = req.files.map(async (file) => {
+      const filename = `${uuidv4()}_${file.originalname.replace(/\s+/g, "_")}`;
+      const optimizedImageBuffer = await sharp(file.buffer)
+        .resize(1280)
+        .jpeg({ quality: 80 })
+        .toBuffer();
+
+      const params = {
+        Bucket: BUCKET_NAME,
+        Key: filename,
+        Body: optimizedImageBuffer,
+        ContentType: "image/jpeg",
+      };
+
+      const command = new PutObjectCommand(params);
+      await s3.send(command);
+
+      return {
+        url: `${CDN_URL}/${filename}`,
+        filename,
+        uploadedAt: new Date(),
+      };
+    });
+
+    const pictures = await Promise.all(picturePromises);
+
+    const newGallery = await Photo.create({
+      title,
+      description,
+      category,
+      highlight: highlight === "true",
+      tags: tags ? tags.split(",").map((tag) => tag.trim()) : [],
+      visibility: visibility || "Public",
+      pictures,
+    });
+
+    res.status(201).json(newGallery);
+  } catch (err) {
+    console.error("Upload Error:", err);
+    res.status(500).json({ error: "Upload failed", details: err.message });
+  }
+};
+
+// Add a Single Photo to Existing Gallery
+const addSinglePhotoToGallery = async (req, res) => {
+  try {
+    const { galleryId } = req.params;
+
+    // Permission check
+    if (
+      !req.user ||
+      (req.user.role !== "Admin" && req.user.role !== "Photographer")
+    ) {
+      return res.status(403).json({
+        message: "Access denied. Admins and Photographers only.",
+      });
+    }
+
+    // Check if gallery exists
+    const gallery = await Photo.findById(galleryId);
+    if (!gallery) {
+      return res.status(404).json({ error: "Gallery not found" });
+    }
+
+    // Check if file exists
+    if (!req.file) {
+      return res.status(400).json({ error: "No image uploaded" });
+    }
+
+    // Generate filename & optimize
+    const filename = `${uuidv4()}_${req.file.originalname.replace(
+      /\s+/g,
+      "_"
+    )}`;
+    const optimizedImageBuffer = await sharp(req.file.buffer)
+      .resize(1280)
+      .jpeg({ quality: 80 })
+      .toBuffer();
+
+    // Upload to S3
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: BUCKET_NAME,
+        Key: filename,
+        Body: optimizedImageBuffer,
+        ContentType: "image/jpeg",
+      })
+    );
+
+    // Create new picture object
+    const newPicture = {
+      url: `${CDN_URL}/${filename}`,
+      filename,
+      uploadedAt: new Date(),
+    };
+
+    // Add picture to gallery
+    gallery.pictures.push(newPicture);
+    await gallery.save();
+
+    res.status(200).json({
+      message: "Image added successfully",
+      updatedGallery: gallery,
+      newImage: newPicture,
+    });
+  } catch (err) {
+    console.error("Add Single Photo Error:", err);
+    res.status(500).json({
+      error: "Failed to add image",
+      details: err.message,
+    });
+  }
+};
+
+// Get All Galleries
+const getAllGalleries = async (req, res) => {
+  try {
+    // Check if the user is an admin or photo grapher
+    if (
+      !req.user ||
+      (req.user.role !== "Admin" && req.user.role !== "Photographer")
+    ) {
+      return res.status(403).json({
+        message: "Access denied. Admins and Photographers only.",
+      });
+    }
+
+    const galleries = await Photo.find().sort({ createdAt: -1 });
+    res.json(galleries);
+  } catch (err) {
+    console.error("Fetch Error:", err);
+    res
+      .status(500)
+      .json({ error: "Failed to fetch galleries", details: err.message });
+  }
+};
+
+// Delete Gallery & S3 Images
+const deleteGallery = async (req, res) => {
+  try {
+    // Check if the user is an admin or photo grapher
+    if (
+      !req.user ||
+      (req.user.role !== "Admin" && req.user.role !== "Photographer")
+    ) {
+      return res.status(403).json({
+        message: "Access denied. Admins and Photographers only.",
+      });
+    }
+
+    const gallery = await Photo.findById(req.params.id);
+    if (!gallery) return res.status(404).json({ error: "Gallery not found" });
+
+    const deletePromises = gallery.pictures.map(async (pic) => {
+      const command = new DeleteObjectCommand({
+        Bucket: BUCKET_NAME,
+        Key: pic.filename,
+      });
+      return s3.send(command);
+    });
+
+    await Promise.all(deletePromises);
+    await Photo.findByIdAndDelete(req.params.id);
+
+    res.json({ message: "Gallery and images deleted successfully" });
+  } catch (err) {
+    console.error("Delete Error:", err);
+    res.status(500).json({ error: "Delete failed", details: err.message });
+  }
+};
+
+// Delete Individual Image from Gallery
+const deleteImageFromGallery = async (req, res) => {
+  try {
+    const { galleryId, filename } = req.params;
+
+    // Fetch the gallery
+    const gallery = await Photo.findById(galleryId);
+    if (!gallery) return res.status(404).json({ error: "Gallery not found" });
+
+    // Check if the filename exists in the gallery
+    const imageExists = gallery.pictures.find(
+      (img) => img.filename === filename
+    );
+    if (!imageExists)
+      return res.status(404).json({ error: "Image not found in this gallery" });
+
+    // Remove from S3
+    const command = new DeleteObjectCommand({
+      Bucket: BUCKET_NAME,
+      Key: filename,
+    });
+    await s3.send(command);
+
+    // Remove from MongoDB document
+    gallery.pictures = gallery.pictures.filter(
+      (img) => img.filename !== filename
+    );
+    await gallery.save();
+
+    res.json({ message: "Image deleted successfully" });
+  } catch (err) {
+    console.error("Image Deletion Error:", err);
+    res
+      .status(500)
+      .json({ error: "Failed to delete image", details: err.message });
+  }
+};
+
+// Update Gallery
+const updateGallery = async (req, res) => {
+  try {
+    // Check if the user is an admin or photo grapher
+    if (
+      !req.user ||
+      (req.user.role !== "Admin" && req.user.role !== "Photographer")
+    ) {
+      return res.status(403).json({
+        message: "Access denied. Admins and Photographers only.",
+      });
+    }
+
+    const { title, description, category, tags, visibility, highlight } =
+      req.body;
+
+    const updatedGallery = await Photo.findByIdAndUpdate(
+      req.params.id,
+      {
+        title,
+        description,
+        category,
+        highlight: highlight === "true",
+        tags: tags ? tags.split(",").map((tag) => tag.trim()) : [],
+        visibility: visibility || "Public",
+      },
+      { new: true }
+    );
+
+    if (!updatedGallery)
+      return res.status(404).json({ error: "Gallery not found" });
+
+    res.json(updatedGallery);
+  } catch (err) {
+    console.error("Update Error:", err);
+    res.status(500).json({ error: "Update failed", details: err.message });
+  }
+};
+
+// Replace Individual Image in Gallery
+const replaceImageInGallery = async (req, res) => {
+  try {
+    const { galleryId, filename } = req.params;
+
+    const gallery = await Photo.findById(galleryId);
+    if (!gallery) return res.status(404).json({ error: "Gallery not found" });
+
+    const imageIndex = gallery.pictures.findIndex(
+      (img) => img.filename === filename
+    );
+    if (imageIndex === -1)
+      return res.status(404).json({ error: "Image not found in this gallery" });
+
+    if (!req.file)
+      return res.status(400).json({ error: "No replacement image provided" });
+
+    // Delete old image from S3
+    await s3.send(
+      new DeleteObjectCommand({
+        Bucket: BUCKET_NAME,
+        Key: filename,
+      })
+    );
+
+    // Upload new image
+    const newFilename = `${uuidv4()}_${req.file.originalname.replace(
+      /\s+/g,
+      "_"
+    )}`;
+    const optimizedImageBuffer = await sharp(req.file.buffer)
+      .resize(1280)
+      .jpeg({ quality: 80 })
+      .toBuffer();
+
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: BUCKET_NAME,
+        Key: newFilename,
+        Body: optimizedImageBuffer,
+        ContentType: "image/jpeg",
+      })
+    );
+
+    // Replace in gallery
+    gallery.pictures[imageIndex] = {
+      url: `${CDN_URL}/${newFilename}`,
+      filename: newFilename,
+      uploadedAt: new Date(),
+    };
+
+    await gallery.save();
+
+    res.json({
+      message: "Image replaced successfully",
+      updatedImage: gallery.pictures[imageIndex],
+    });
+  } catch (err) {
+    console.error("Replace Image Error:", err);
+    res
+      .status(500)
+      .json({ error: "Image replacement failed", details: err.message });
+  }
+};
+
+export {
+  uploadGallery,
+  addSinglePhotoToGallery,
+  getAllGalleries,
+  deleteGallery,
+  updateGallery,
+  deleteImageFromGallery,
+  replaceImageInGallery,
+};
