@@ -35,6 +35,11 @@ const io = initSocket(server);
 app.use(bodyParser.json());
 app.use(cors());
 
+// Add this route
+app.get("/", (req, res) => {
+  res.send("API is working!");
+});
+
 // DB
 mongoose.connect(process.env.MONGODB_URI);
 mongoose.connection.once("open", () => {
