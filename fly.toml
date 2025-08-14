@@ -8,22 +8,39 @@ processes = []
   dockerfile = "Dockerfile"
 
 [env]
-PORT = "8080"
+  PORT = "8080"
+  NODE_ENV = "production"
 
 [experimental]
-auto_rollback = true
+  auto_rollback = true
 
 [[services]]
-internal_port = 8080
-protocol = "tcp"
+  internal_port = 8080
+  protocol = "tcp"
 
   [[services.ports]]
-  port = "80"
+    port = "80"
+    handlers = ["http"]
 
   [[services.ports]]
-  port = "443"
+    port = "443"
+    handlers = ["tls", "http"]
+
+  [services.concurrency]
+    type = "connections"
+    hard_limit = 25
+    soft_limit = 20
 
   [[services.tcp_checks]]
-  interval = 10000
-  timeout = 2000
-  restart_limit = 0
+    interval = 15000
+    timeout = 2000
+    restart_limit = 0
+
+  [[services.http_checks]]
+    interval = 10000
+    timeout = 2000
+    grace_period = "5s"
+    restart_limit = 0
+    method = "get"
+    path = "/"
+    headers = {}

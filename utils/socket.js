@@ -1,7 +1,8 @@
+import { Server } from "socket.io";
+
 let io;
 
 export const initSocket = (server) => {
-  const { Server } = require("socket.io");
   io = new Server(server, {
     cors: {
       origin: process.env.FRONTEND_URL,
