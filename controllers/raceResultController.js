@@ -1,5 +1,5 @@
 import RaceResult from "../models/raceResults.js";
-import LeaderBoard from "../models/leaderboard.js";
+import LeaderBoard from "../models/leaderBoard.js";
 import Race from "../models/race.js";
 
 const saveRaceResults = async (req, res) => {

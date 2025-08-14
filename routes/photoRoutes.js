@@ -9,7 +9,7 @@ import {
   replaceImageInGallery,
   addSinglePhotoToGallery,
 } from "../controllers/photoController.js";
-import authMiddleware from "../middleware/authMiddleWare.js";
+import authMiddleware from "../middleware/authMiddleware.js";
 
 const photoRouter = express.Router();
 const storage = multer.memoryStorage();

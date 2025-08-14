@@ -10,7 +10,7 @@ import {
   removeMedicalMember,
   removeParticipant,
 } from "../controllers/raceController.js";
-import authMiddleWare from "../middleware/authMiddleWare.js";
+import authMiddleWare from "../middleware/authMiddleware.js";
 import multer from "multer";
 
 const raceRouter = express.Router();

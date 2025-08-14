@@ -1,10 +1,11 @@
+// index.js
 import express from "express";
 import mongoose from "mongoose";
 import dotenv from "dotenv";
 import bodyParser from "body-parser";
 import http from "http";
 import cors from "cors";
-import { initSocket } from "./utils/socket.js"; 
+import { initSocket } from "./utils/socket.js";
 
 // Utilities
 import checkScheduledNotifications from "./utils/scheduler.js";
@@ -29,21 +30,32 @@ dotenv.config();
 
 const app = express();
 const server = http.createServer(app);
-const io = initSocket(server); 
+
+// IMPORTANT: declare HOST and PORT before using them
+const PORT = process.env.PORT || 8080;
+const HOST = "0.0.0.0";
+
+const io = initSocket(server);
 
 // Middleware
 app.use(bodyParser.json());
-app.use(cors());
+app.use(
+  cors({
+    origin: [
+      "http://localhost:3000",
+      "https://your-vercel-project-name.vercel.app" // <- replace with real url
+    ],
+    credentials: true,
+  })
+);
 
-// Add this route
+// Quick health/test route (fast response)
 app.get("/", (req, res) => {
-  res.send("API is working!");
-});
-
-// DB
-mongoose.connect(process.env.MONGODB_URI);
-mongoose.connection.once("open", () => {
-  console.log("MongoDB Connected");
+  res.json({
+    status: "success",
+    message: "Test route is working!",
+    timestamp: new Date(),
+  });
 });
 
 // Socket events
@@ -79,8 +91,16 @@ setInterval(() => {
   checkScheduledNotifications(io);
 }, 60 * 1000);
 
-// Start server
-const PORT = process.env.PORT || 5000;
-server.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+// Start listening first (fast) so Fly health checks see a bound socket quickly
+server.listen(PORT, HOST, () => {
+  console.log(`Server running on ${HOST}:${PORT}`);
 });
+
+// Connect to DB asynchronously (don't block the listen)
+mongoose
+  .connect(process.env.MONGODB_URI)
+  .then(() => console.log("MongoDB Connected"))
+  .catch((err) => {
+    console.error("MongoDB connection error:", err);
+    // optional: process.exit(1) if DB is critical
+  });

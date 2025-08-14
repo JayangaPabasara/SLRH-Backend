@@ -5,7 +5,7 @@ import {
   getAllNotifications,
   toggleNotificationStatus,
 } from "../controllers/notificationController.js";
-import authMiddleware from "../middleware/authMiddleWare.js";
+import authMiddleware from "../middleware/authMiddleware.js";
 import upload from "../middleware/uploadMiddleware.js";
 
 const notificationRoutes = express.Router();

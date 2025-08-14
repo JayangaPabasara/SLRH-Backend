@@ -16,7 +16,7 @@ import {
   deleteAMember,
   toggleMemberStatus,
 } from "../controllers/userController.js";
-import authMiddleware from "../middleware/authMiddleWare.js";
+import authMiddleware from "../middleware/authMiddleware.js";
 
 const userRouter = Router();
 

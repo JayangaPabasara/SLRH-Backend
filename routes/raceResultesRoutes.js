@@ -4,7 +4,7 @@ import {
   saveRaceResults,
   updateRaceResult,
 } from "../controllers/raceResultController.js";
-import authMiddleware from "../middleware/authMiddleWare.js";
+import authMiddleware from "../middleware/authMiddleware.js";
 
 const raceResultRouter = express.Router();
 

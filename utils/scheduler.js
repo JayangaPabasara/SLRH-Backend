@@ -1,3 +1,5 @@
+import Notification from "../models/notification.js";
+
 const checkScheduledNotifications = async (io) => {
   const now = new Date();
   const notifications = await Notification.find({

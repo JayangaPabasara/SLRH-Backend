@@ -4,7 +4,7 @@ import {
   getLeaderboardByRace,
   updateLeaderboardEntry,
 } from "../controllers/leaderBoardController.js";
-import authMiddleware from "../middleware/authMiddleWare.js";
+import authMiddleware from "../middleware/authMiddleware.js";
 
 const leaderboardRouter = express.Router();
 

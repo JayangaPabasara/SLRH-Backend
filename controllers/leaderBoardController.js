@@ -1,5 +1,5 @@
 import { getIO } from "../utils/socket.js";
-import LeaderBoard from "../models/leaderboard.js";
+import LeaderBoard from "../models/leaderBoard.js";
 import Race from "../models/race.js";
 import redis from "../utils/redisClient.js";
 
