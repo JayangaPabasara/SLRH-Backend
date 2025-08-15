@@ -41,32 +41,15 @@ const io = initSocket(server);
 app.use(bodyParser.json());
 app.use(
   cors({
-    origin: [
-      "http://localhost:3000",
-      "https://your-vercel-project-name.vercel.app" // <- replace with real url
-    ],
+    origin: "https://slrh-admin-frontend.vercel.app",
     credentials: true,
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"], 
+    allowedHeaders: ["Content-Type", "Authorization"],
   })
 );
 
-// Quick health/test route (fast response)
 app.get("/", (req, res) => {
-  res.json({
-    status: "success",
-    message: "Test route is working!",
-    timestamp: new Date(),
-  });
-});
-
-// Socket events
-io.on("connection", (socket) => {
-  console.log("New client connected");
-  socket.on("joinRace", (raceId) => {
-    socket.join(raceId);
-  });
-  socket.on("disconnect", () => {
-    console.log("Client disconnected");
-  });
+  res.status(200).json({ status: "ok" });
 });
 
 // Routes
