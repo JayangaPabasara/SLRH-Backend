@@ -11,12 +11,9 @@ import {
   removeParticipant,
 } from "../controllers/raceController.js";
 import authMiddleWare from "../middleware/authMiddleware.js";
-import multer from "multer";
+import upload from "../middleware/uploadMiddleware.js";
 
 const raceRouter = express.Router();
-
-const storage = multer.memoryStorage();
-const upload = multer({ storage });
 
 raceRouter.post("/add", authMiddleWare, upload.single("banner"), addRace);
 raceRouter.get("/fetch", authMiddleWare, fetchRaces);

@@ -357,4 +357,180 @@ const deletePlayer = async (req, res) => {
   }
 };
 
-export { addPlayer, fetchPlayers, fetchPlayerById, editPlayer, deletePlayer };
+// ---------- Highlight photo helpers ----------
+
+// Add single photo
+const addHighlightPhoto = async (req, res) => {
+  try {
+    if (!req.user || req.user.role !== "Admin")
+      return res.status(403).json({ message: "Admins only." });
+
+    const player = await Player.findById(req.params.playerId);
+    if (!player) return res.status(404).json({ message: "Player not found." });
+
+    if (!req.file)
+      return res.status(400).json({ message: "No file uploaded." });
+
+    const photoUrl = await uploadToS3(req.file, "highlight/photos/");
+    player.highlightPhotos = player.highlightPhotos || [];
+    player.highlightPhotos.push(photoUrl);
+
+    await player.save();
+    res
+      .status(200)
+      .json({ message: "Photo added.", data: player.highlightPhotos });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Edit single photo by index
+const editHighlightPhoto = async (req, res) => {
+  try {
+    const { playerId, index } = req.params;
+    if (!req.user || req.user.role !== "Admin")
+      return res.status(403).json({ message: "Admins only." });
+
+    const player = await Player.findById(playerId);
+    if (!player) return res.status(404).json({ message: "Player not found." });
+
+    if (!req.file)
+      return res.status(400).json({ message: "No file uploaded." });
+
+    const idx = parseInt(index);
+    if (idx < 0 || idx >= player.highlightPhotos.length)
+      return res.status(400).json({ message: "Invalid index." });
+
+    await deleteFromS3(player.highlightPhotos[idx]);
+    player.highlightPhotos[idx] = await uploadToS3(
+      req.file,
+      "highlight/photos/"
+    );
+    await player.save();
+
+    res
+      .status(200)
+      .json({ message: "Photo updated.", data: player.highlightPhotos });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Delete single photo by index
+const deleteHighlightPhoto = async (req, res) => {
+  try {
+    const { playerId, index } = req.params;
+    if (!req.user || req.user.role !== "Admin")
+      return res.status(403).json({ message: "Admins only." });
+
+    const player = await Player.findById(playerId);
+    if (!player) return res.status(404).json({ message: "Player not found." });
+
+    const idx = parseInt(index);
+    if (idx < 0 || idx >= player.highlightPhotos.length)
+      return res.status(400).json({ message: "Invalid index." });
+
+    await deleteFromS3(player.highlightPhotos[idx]);
+    player.highlightPhotos.splice(idx, 1);
+    await player.save();
+
+    res
+      .status(200)
+      .json({ message: "Photo deleted.", data: player.highlightPhotos });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Add single video
+const addHighlightVideo = async (req, res) => {
+  try {
+    if (!req.user || req.user.role !== "Admin")
+      return res.status(403).json({ message: "Admins only." });
+
+    const player = await Player.findById(req.params.playerId);
+    if (!player) return res.status(404).json({ message: "Player not found." });
+
+    const { url } = req.body;
+    if (!url)
+      return res.status(400).json({ message: "Video URL is required." });
+
+    player.highlightVideos = player.highlightVideos || [];
+    player.highlightVideos.push(url);
+    await player.save();
+
+    res
+      .status(200)
+      .json({ message: "Video added.", data: player.highlightVideos });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Edit single video by index
+const editHighlightVideo = async (req, res) => {
+  try {
+    const { playerId, index } = req.params;
+    if (!req.user || req.user.role !== "Admin")
+      return res.status(403).json({ message: "Admins only." });
+
+    const player = await Player.findById(playerId);
+    if (!player) return res.status(404).json({ message: "Player not found." });
+
+    const idx = parseInt(index);
+    if (idx < 0 || idx >= player.highlightVideos.length)
+      return res.status(400).json({ message: "Invalid index." });
+
+    const { url } = req.body;
+    if (!url)
+      return res.status(400).json({ message: "Video URL is required." });
+
+    player.highlightVideos[idx] = url;
+    await player.save();
+
+    res
+      .status(200)
+      .json({ message: "Video updated.", data: player.highlightVideos });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Delete single video by index
+const deleteHighlightVideo = async (req, res) => {
+  try {
+    const { playerId, index } = req.params;
+    if (!req.user || req.user.role !== "Admin")
+      return res.status(403).json({ message: "Admins only." });
+
+    const player = await Player.findById(playerId);
+    if (!player) return res.status(404).json({ message: "Player not found." });
+
+    const idx = parseInt(index);
+    if (idx < 0 || idx >= player.highlightVideos.length)
+      return res.status(400).json({ message: "Invalid index." });
+
+    player.highlightVideos.splice(idx, 1);
+    await player.save();
+
+    res
+      .status(200)
+      .json({ message: "Video deleted.", data: player.highlightVideos });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+export {
+  addPlayer,
+  fetchPlayers,
+  fetchPlayerById,
+  editPlayer,
+  deletePlayer,
+  addHighlightPhoto,
+  editHighlightPhoto,
+  deleteHighlightPhoto,
+  addHighlightVideo,
+  editHighlightVideo,
+  deleteHighlightVideo,
+};

@@ -23,10 +23,6 @@ const newsAndBlogsSchema = mongoose.Schema(
       type: String,
       required: false,
     },
-    bannerVideo: {
-      type: String,
-      required: false,
-    },
     tags: {
       type: [String],
       default: [],

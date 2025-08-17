@@ -6,6 +6,12 @@ import {
   fetchPlayers,
   editPlayer,
   deletePlayer,
+  addHighlightPhoto,
+  deleteHighlightPhoto,
+  addHighlightVideo,
+  deleteHighlightVideo,
+  editHighlightPhoto,
+  editHighlightVideo,
 } from "../controllers/driversAndRidersController.js";
 import upload from "../middleware/uploadMiddleware.js";
 
@@ -39,5 +45,40 @@ driversAndRidersRouter.put(
   editPlayer
 );
 driversAndRidersRouter.delete("/delete/:id", authMiddleware, deletePlayer);
+// Highlight photos
+driversAndRidersRouter.post(
+  "/highlight/photo/:playerId",
+  authMiddleware,
+  upload.single("photo"),
+  addHighlightPhoto
+);
+driversAndRidersRouter.put(
+  "/highlight/photo/:playerId/:index",
+  authMiddleware,
+  upload.single("photo"),
+  editHighlightPhoto
+);
+driversAndRidersRouter.delete(
+  "/highlight/photo/:playerId/:index",
+  authMiddleware,
+  deleteHighlightPhoto
+);
+
+// Highlight videos
+driversAndRidersRouter.post(
+  "/highlight/video/:playerId",
+  authMiddleware,
+  addHighlightVideo
+);
+driversAndRidersRouter.put(
+  "/highlight/video/:playerId/:index",
+  authMiddleware,
+  editHighlightVideo
+);
+driversAndRidersRouter.delete(
+  "/highlight/video/:playerId/:index",
+  authMiddleware,
+  deleteHighlightVideo
+);
 
 export default driversAndRidersRouter;

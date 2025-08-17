@@ -199,7 +199,7 @@ const RaceSchema = mongoose.Schema(
       },
       streamStatus: {
         type: String,
-        enum: ["Schedule", "Live", "Offline"],
+        enum: ["Schedule", "Live", "Offline", "Ended"],
         default: "Offline",
       },
       scheduledDateTime: {

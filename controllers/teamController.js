@@ -78,11 +78,9 @@ const addTeam = async (req, res) => {
     }
     const parsedRaceCategories = parseArray(raceCategories);
     if (!parsedRaceCategories.length) {
-      return res
-        .status(400)
-        .json({
-          message: "raceCategories is required (comma-separated or array).",
-        });
+      return res.status(400).json({
+        message: "raceCategories is required (comma-separated or array).",
+      });
     }
 
     let bannerPosterUrl;
@@ -283,11 +281,9 @@ const addSinglePlayer = async (req, res) => {
     const { name, playerId } = req.body;
 
     if (!name && !playerId) {
-      return res
-        .status(400)
-        .json({
-          message: "Provide either 'name' or 'playerId' in request body.",
-        });
+      return res.status(400).json({
+        message: "Provide either 'name' or 'playerId' in request body.",
+      });
     }
 
     // Ensure team exists
@@ -345,11 +341,9 @@ const deleteSinglePlayer = async (req, res) => {
     const { name, playerId } = req.body;
 
     if (!name && !playerId) {
-      return res
-        .status(400)
-        .json({
-          message: "Provide either 'name' or 'playerId' in request body.",
-        });
+      return res.status(400).json({
+        message: "Provide either 'name' or 'playerId' in request body.",
+      });
     }
 
     const team = await Team.findById(id);

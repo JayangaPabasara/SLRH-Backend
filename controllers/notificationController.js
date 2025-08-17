@@ -12,6 +12,7 @@ const CDN_URL =
 // Create Notification (Admin)
 const createNotification = async (req, res) => {
   try {
+    // check access role
     if (!req.user || req.user.role !== "Admin") {
       return res.status(403).json({ message: "Access denied. Admins only." });
     }
@@ -88,6 +89,7 @@ const createNotification = async (req, res) => {
 // Get All Notifications (Admin)
 const getAllNotifications = async (req, res) => {
   try {
+    // check access role
     if (!req.user || req.user.role !== "Admin") {
       return res.status(403).json({ message: "Access denied. Admins only." });
     }
@@ -108,6 +110,7 @@ const getAllNotifications = async (req, res) => {
 // Toggle Notification Status
 const toggleNotificationStatus = async (req, res) => {
   try {
+    //check access role
     if (!req.user || req.user.role !== "Admin") {
       return res.status(403).json({ message: "Access denied. Admins only." });
     }
@@ -142,6 +145,7 @@ const toggleNotificationStatus = async (req, res) => {
 // Delete Notification
 const deleteNotification = async (req, res) => {
   try {
+    // check access role
     if (!req.user || req.user.role !== "Admin") {
       return res.status(403).json({ message: "Access denied. Admins only." });
     }
@@ -203,10 +207,122 @@ const publishScheduledNotifications = async () => {
   }
 };
 
+// Fetch Single Notification (Admin)
+const fetchSingleNotification = async (req, res) => {
+  try {
+    // check access role
+    if (!req.user || req.user.role !== "Admin") {
+      return res.status(403).json({ message: "Access denied. Admins only." });
+    }
+
+    const { id } = req.params;
+    const notification = await Notification.findById(id);
+
+    if (!notification) {
+      return res.status(404).json({ message: "Notification not found" });
+    }
+
+    res.json({
+      message: "Notification fetched successfully",
+      data: notification,
+    });
+  } catch (err) {
+    console.error("Fetch Single Notification Error:", err);
+    res
+      .status(500)
+      .json({ message: "Failed to fetch notification", error: err.message });
+  }
+};
+
+// Edit Notification (Admin)
+const editNotification = async (req, res) => {
+  try {
+    // check access role
+    if (!req.user || req.user.role !== "Admin") {
+      return res.status(403).json({ message: "Access denied. Admins only." });
+    }
+
+    const { id } = req.params;
+    const notification = await Notification.findById(id);
+
+    if (!notification) {
+      return res.status(404).json({ message: "Notification not found" });
+    }
+
+    // Update fields
+    const {
+      heading,
+      content,
+      actionLink,
+      scheduledPublishTime,
+      visibility,
+      status,
+    } = req.body;
+
+    if (heading !== undefined) notification.heading = heading;
+    if (content !== undefined) notification.content = content;
+    if (actionLink !== undefined) notification.actionLink = actionLink;
+    if (scheduledPublishTime !== undefined)
+      notification.scheduledPublishTime = scheduledPublishTime;
+    if (visibility !== undefined) notification.visibility = visibility;
+    if (status !== undefined) notification.status = status;
+
+    // Handle new thumbnail
+    if (req.file) {
+      // delete old thumbnail if exists
+      if (notification.thumbnail && notification.thumbnail.includes(CDN_URL)) {
+        const oldFile = notification.thumbnail.split("/").pop();
+        await s3.send(
+          new DeleteObjectCommand({ Bucket: BUCKET_NAME, Key: oldFile })
+        );
+      }
+
+      const filename = `${uuidv4()}_${req.file.originalname.replace(
+        /\s+/g,
+        "_"
+      )}`;
+      const optimizedImageBuffer = await sharp(req.file.buffer)
+        .resize(800)
+        .jpeg({ quality: 80 })
+        .toBuffer();
+
+      await s3.send(
+        new PutObjectCommand({
+          Bucket: BUCKET_NAME,
+          Key: filename,
+          Body: optimizedImageBuffer,
+          ContentType: "image/jpeg",
+        })
+      );
+
+      notification.thumbnail = `${CDN_URL}/${filename}`;
+    }
+
+    const updated = await notification.save();
+
+    // Emit via socket if status is online
+    if (updated.status === "online") {
+      getIO.emit("new-notification", updated);
+    }
+
+    res.json({
+      message: "Notification updated successfully",
+      data: updated,
+    });
+  } catch (err) {
+    console.error("Edit Notification Error:", err);
+    res
+      .status(500)
+      .json({ message: "Failed to edit notification", error: err.message });
+  }
+};
+
 export {
   createNotification,
   getAllNotifications,
   toggleNotificationStatus,
   deleteNotification,
   publishScheduledNotifications,
+  fetchSingleNotification,
+  editNotification,
 };

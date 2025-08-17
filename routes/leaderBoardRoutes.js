@@ -9,7 +9,7 @@ import authMiddleware from "../middleware/authMiddleware.js";
 const leaderboardRouter = express.Router();
 
 leaderboardRouter.post("/", authMiddleware, createLeaderBoard);
-leaderboardRouter.get("/:raceId", getLeaderboardByRace);
+leaderboardRouter.get("/:raceId", authMiddleware, getLeaderboardByRace);
 leaderboardRouter.put("/:id", authMiddleware, updateLeaderboardEntry);
 
 export default leaderboardRouter;

@@ -13,13 +13,15 @@ const uploadGallery = async (req, res) => {
     req.body;
 
   try {
-    // Check if the user is an admin or photo grapher
+    // Check if the user is an admin or photo grapher or editor
     if (
       !req.user ||
-      (req.user.role !== "Admin" && req.user.role !== "Photographer")
+      (req.user.role !== "Admin" &&
+        req.user.role !== "Photographer" &&
+        req.user.role !== "Editor")
     ) {
       return res.status(403).json({
-        message: "Access denied. Admins and Photographers only.",
+        message: "Access denied. Admins or Photographers or Editors only.",
       });
     }
 
@@ -75,13 +77,15 @@ const addSinglePhotoToGallery = async (req, res) => {
   try {
     const { galleryId } = req.params;
 
-    // Permission check
+    // Check if the user is an admin or photo grapher or editor
     if (
       !req.user ||
-      (req.user.role !== "Admin" && req.user.role !== "Photographer")
+      (req.user.role !== "Admin" &&
+        req.user.role !== "Photographer" &&
+        req.user.role !== "Editor")
     ) {
       return res.status(403).json({
-        message: "Access denied. Admins and Photographers only.",
+        message: "Access denied. Admins or Photographers or Editors only.",
       });
     }
 
@@ -144,13 +148,15 @@ const addSinglePhotoToGallery = async (req, res) => {
 // Get All Galleries
 const getAllGalleries = async (req, res) => {
   try {
-    // Check if the user is an admin or photo grapher
+    // Check if the user is an admin or photo grapher or editor
     if (
       !req.user ||
-      (req.user.role !== "Admin" && req.user.role !== "Photographer")
+      (req.user.role !== "Admin" &&
+        req.user.role !== "Photographer" &&
+        req.user.role !== "Editor")
     ) {
       return res.status(403).json({
-        message: "Access denied. Admins and Photographers only.",
+        message: "Access denied. Admins or Photographers or Editors only.",
       });
     }
 
@@ -167,13 +173,15 @@ const getAllGalleries = async (req, res) => {
 // Delete Gallery & S3 Images
 const deleteGallery = async (req, res) => {
   try {
-    // Check if the user is an admin or photo grapher
+    // Check if the user is an admin or photo grapher or editor
     if (
       !req.user ||
-      (req.user.role !== "Admin" && req.user.role !== "Photographer")
+      (req.user.role !== "Admin" &&
+        req.user.role !== "Photographer" &&
+        req.user.role !== "Editor")
     ) {
       return res.status(403).json({
-        message: "Access denied. Admins and Photographers only.",
+        message: "Access denied. Admins or Photographers or Editors only.",
       });
     }
 
@@ -239,13 +247,15 @@ const deleteImageFromGallery = async (req, res) => {
 // Update Gallery
 const updateGallery = async (req, res) => {
   try {
-    // Check if the user is an admin or photo grapher
+    // Check if the user is an admin or photo grapher or editor
     if (
       !req.user ||
-      (req.user.role !== "Admin" && req.user.role !== "Photographer")
+      (req.user.role !== "Admin" &&
+        req.user.role !== "Photographer" &&
+        req.user.role !== "Editor")
     ) {
       return res.status(403).json({
-        message: "Access denied. Admins and Photographers only.",
+        message: "Access denied. Admins or Photographers or Editors only.",
       });
     }
 

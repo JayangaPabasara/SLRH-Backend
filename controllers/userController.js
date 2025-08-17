@@ -241,9 +241,7 @@ const deleteFan = async (req, res) => {
 const updateFanStatus = async (req, res) => {
   try {
     if (req.user.role !== "Admin") {
-      return res
-        .status(403)
-        .json({ message: "Forbidden: Only admin can update status" });
+      return res.status(403).json({ message: "Only admin can update status" });
     }
 
     const { id } = req.params;
@@ -271,7 +269,7 @@ const fetchFanProfileById = async (req, res) => {
     if (req.user.role !== "Admin") {
       return res
         .status(403)
-        .json({ message: "Forbidden: Only admin can view fan profiles" });
+        .json({ message: "Only admin can view fan profiles" });
     }
 
     const { id } = req.params;
@@ -299,6 +297,13 @@ const fetchFanProfileById = async (req, res) => {
 const registerAdminPanelMember = async (req, res) => {
   try {
     const { name, email, password, role } = req.body;
+
+    // Check for admin role
+    if (req.user.role !== "Admin") {
+      return res
+        .status(403)
+        .json({ message: "Only admin can register members" });
+    }
 
     // Hash password
     const hashedPassword = bcrypt.hashSync(password, 10);
@@ -337,6 +342,14 @@ const loginAdminPanelMember = async (req, res) => {
       return res.status(400).json({ message: "Invalid email or password." });
     }
 
+    if (!member.isActive) {
+      return res
+        .status(403)
+        .json({
+          message: "Your account is inactive. Please contact administrator.",
+        });
+    }
+
     const isPasswordValid = bcrypt.compareSync(password, member.password);
 
     if (!isPasswordValid) {
@@ -355,15 +368,13 @@ const loginAdminPanelMember = async (req, res) => {
     );
 
     // Login successful
-    res
-      .status(200)
-      .json({
-        message: "Login successful.",
-        token,
-        memberName: member.fullName,
-        role: member.role,
-        email: member.email,
-      });
+    res.status(200).json({
+      message: "Login successful.",
+      token,
+      memberName: member.fullName,
+      role: member.role,
+      email: member.email,
+    });
   } catch (error) {
     res.status(500).json({ message: "Login failed.", error: error.message });
   }
@@ -375,7 +386,7 @@ const fetchAllMembers = async (req, res) => {
     if (req.user.role !== "Admin") {
       return res
         .status(403)
-        .json({ message: "Forbidden: Only admin can access members list" });
+        .json({ message: "Only admin can access members list" });
     }
 
     // Find all admin panel users, exclude password and sensitive fields
@@ -395,9 +406,7 @@ const fetchAllMembers = async (req, res) => {
 const deleteAMember = async (req, res) => {
   try {
     if (req.user.role !== "Admin") {
-      return res
-        .status(403)
-        .json({ message: "Forbidden: Only admin can delete members" });
+      return res.status(403).json({ message: "Only admin can delete members" });
     }
 
     const { id } = req.params;

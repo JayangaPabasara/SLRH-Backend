@@ -25,12 +25,11 @@ const addStream = async (req, res) => {
 // Add a live blog
 const addBlog = async (req, res) => {
   try {
-    if (!req.user || !["Admin", "Reporter"].includes(req.user.role)) {
+    if (!req.user || req.user.role !== "Admin") {
       return res.status(403).json({
-        message: "Access denied. Only Admins and Reporters can add blogs.",
+        message: "Access denied. Only Admins can add blogs.",
       });
     }
-    const isAdmin = req.user.role === "Admin";
 
     // Check if slug already exists
     const existingBlog = await LiveCoverage.findOne({ slug: req.body.slug });
@@ -43,7 +42,7 @@ const addBlog = async (req, res) => {
     const blogData = {
       ...req.body,
       type: "Blog",
-      adminApproval: isAdmin,
+      adminApproval: true,
     };
 
     const blog = new LiveCoverage(blogData);

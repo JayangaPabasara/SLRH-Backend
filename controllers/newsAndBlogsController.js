@@ -1,30 +1,59 @@
+import { PutObjectCommand } from "@aws-sdk/client-s3";
+import { v4 as uuidv4 } from "uuid";
+import sharp from "sharp";
 import NewsAndBlog from "../models/newsAndBlogs.js";
+import s3 from "../utils/s3.js";
+
+const BUCKET_NAME = process.env.S3_BUCKET_NAME;
+const CDN_URL = "https://d1e47042byy34l.cloudfront.net";
 
 const createNewsOrBlog = async (req, res) => {
   try {
-    // Check if the user is an admin or reporter
+    // Role check
     if (
       !req.user ||
-      (req.user.role !== "Admin" && req.user.role !== "Reporter")
+      (req.user.role !== "Admin" &&
+        req.user.role !== "Reporter" &&
+        req.user.role !== "Editor")
     ) {
       return res.status(403).json({
-        message: "Access denied. Admins and Reporters only.",
+        message: "Access denied. Admins or Reporters or Editors only.",
       });
     }
 
-    const {
-      type,
-      title,
-      header,
-      description,
-      bannerImage,
-      bannerVideo,
-      tags,
-      author,
-    } = req.body;
+    const { type, title, header, description, bannerVideo, tags, author } =
+      req.body;
 
     if (type === "Blog" && !author) {
       return res.status(400).json({ message: "Author is required for Blogs." });
+    }
+
+    let bannerImageUrl = null;
+
+    // If banner photo uploaded, process and upload to S3
+    if (req.file) {
+      const file = req.file;
+
+      // Create unique filename
+      const filename = `${uuidv4()}_${file.originalname.replace(/\s+/g, "_")}`;
+
+      // Optimize image using sharp (resize width to 1280 px)
+      const optimizedImageBuffer = await sharp(file.buffer)
+        .resize(1280)
+        .jpeg({ quality: 80 })
+        .toBuffer();
+
+      const params = {
+        Bucket: BUCKET_NAME,
+        Key: filename,
+        Body: optimizedImageBuffer,
+        ContentType: "image/jpeg",
+      };
+
+      const command = new PutObjectCommand(params);
+      await s3.send(command);
+
+      bannerImageUrl = `${CDN_URL}/${filename}`;
     }
 
     const newEntry = new NewsAndBlog({
@@ -32,9 +61,8 @@ const createNewsOrBlog = async (req, res) => {
       title,
       header,
       description,
-      bannerImage,
-      bannerVideo,
-      tags,
+      bannerImage: bannerImageUrl,
+      tags: tags ? tags.split(",").map((tag) => tag.trim()) : [],
       author: type === "Blog" ? author : undefined,
       adminApproval: type === "Blog" ? false : undefined,
     });
@@ -42,19 +70,24 @@ const createNewsOrBlog = async (req, res) => {
     await newEntry.save();
     res.status(201).json({ message: "Entry created successfully.", newEntry });
   } catch (error) {
-    res.status(500).json({ message: "Failed to create entry.", error });
+    console.error("createNewsOrBlog Error:", error);
+    res
+      .status(500)
+      .json({ message: "Failed to create entry.", error: error.message });
   }
 };
 
 const getAllNewsAndBlogs = async (req, res) => {
   try {
-    // Check if the user is an admin or reporter
+    // Check if the user is an admin or reporter or editor
     if (
       !req.user ||
-      (req.user.role !== "Admin" && req.user.role !== "Reporter")
+      (req.user.role !== "Admin" &&
+        req.user.role !== "Reporter" &&
+        req.user.role !== "Editor")
     ) {
       return res.status(403).json({
-        message: "Access denied. Admins and Reporters only.",
+        message: "Access denied. Admins or Reporters or Editors only.",
       });
     }
 
@@ -67,13 +100,15 @@ const getAllNewsAndBlogs = async (req, res) => {
 
 const getSingleEntry = async (req, res) => {
   try {
-    // Check if the user is an admin or reporter
+    // Check if the user is an admin or reporter or editor
     if (
       !req.user ||
-      (req.user.role !== "Admin" && req.user.role !== "Reporter")
+      (req.user.role !== "Admin" &&
+        req.user.role !== "Reporter" &&
+        req.user.role !== "Editor")
     ) {
       return res.status(403).json({
-        message: "Access denied. Admins and Reporters only.",
+        message: "Access denied. Admins or Reporters or Editors only.",
       });
     }
 
@@ -87,28 +122,45 @@ const getSingleEntry = async (req, res) => {
 
 const updateNewsOrBlog = async (req, res) => {
   try {
-    // Check if the user is an admin or reporter
+    // Role check
     if (
       !req.user ||
-      (req.user.role !== "Admin" && req.user.role !== "Reporter")
+      (req.user.role !== "Admin" &&
+        req.user.role !== "Reporter" &&
+        req.user.role !== "Editor")
     ) {
       return res.status(403).json({
-        message: "Access denied. Admins and Reporters only.",
+        message: "Access denied. Admins or Reporters or Editors only.",
       });
     }
 
-    const {
-      title,
-      header,
-      description,
-      bannerImage,
-      bannerVideo,
-      tags,
-      author,
-    } = req.body;
+    const { title, header, description, tags, author } = req.body;
 
     const entry = await NewsAndBlog.findById(req.params.id);
     if (!entry) return res.status(404).json({ message: "Entry not found." });
+
+    // If banner photo uploaded, replace existing one
+    if (req.file) {
+      const file = req.file;
+      const filename = `${uuidv4()}_${file.originalname.replace(/\s+/g, "_")}`;
+
+      const optimizedImageBuffer = await sharp(file.buffer)
+        .resize(1280)
+        .jpeg({ quality: 80 })
+        .toBuffer();
+
+      const params = {
+        Bucket: BUCKET_NAME,
+        Key: filename,
+        Body: optimizedImageBuffer,
+        ContentType: "image/jpeg",
+      };
+
+      const command = new PutObjectCommand(params);
+      await s3.send(command);
+
+      entry.bannerImage = `${CDN_URL}/${filename}`;
+    }
 
     if (entry.type === "Blog" && author) {
       entry.author = author;
@@ -117,28 +169,32 @@ const updateNewsOrBlog = async (req, res) => {
     entry.title = title || entry.title;
     entry.header = header || entry.header;
     entry.description = description || entry.description;
-    entry.bannerImage = bannerImage || entry.bannerImage;
-    entry.bannerVideo = bannerVideo || entry.bannerVideo;
-    entry.tags = tags || entry.tags;
+    entry.tags = tags ? tags.split(",").map((tag) => tag.trim()) : entry.tags;
 
     await entry.save();
     res.json({ message: "Entry updated successfully.", entry });
   } catch (error) {
-    res.status(500).json({ message: "Failed to update entry.", error });
+    console.error("updateNewsOrBlog Error:", error);
+    res
+      .status(500)
+      .json({ message: "Failed to update entry.", error: error.message });
   }
 };
 
 const deleteNewsOrBlog = async (req, res) => {
   try {
-    // Check if the user is an admin or reporter
+    // Check if the user is an admin or reporter or editor
     if (
       !req.user ||
-      (req.user.role !== "Admin" && req.user.role !== "Reporter")
+      (req.user.role !== "Admin" &&
+        req.user.role !== "Reporter" &&
+        req.user.role !== "Editor")
     ) {
       return res.status(403).json({
-        message: "Access denied. Admins and Reporters only.",
+        message: "Access denied. Admins or Reporters or Editors only.",
       });
     }
+
     const entry = await NewsAndBlog.findByIdAndDelete(req.params.id);
     if (!entry) return res.status(404).json({ message: "Entry not found." });
     res.json({ message: "Entry deleted successfully." });
@@ -173,13 +229,15 @@ const approveBlog = async (req, res) => {
 
 const getApprovedBlogs = async (req, res) => {
   try {
-    // Check if the user is an admin or reporter
+    // Check if the user is an admin or reporter or editor
     if (
       !req.user ||
-      (req.user.role !== "Admin" && req.user.role !== "Reporter")
+      (req.user.role !== "Admin" &&
+        req.user.role !== "Reporter" &&
+        req.user.role !== "Editor")
     ) {
       return res.status(403).json({
-        message: "Access denied. Admins and Reporters only.",
+        message: "Access denied. Admins or Reporters or Editors only.",
       });
     }
 

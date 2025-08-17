@@ -71,51 +71,80 @@ const determinePointsForPosition = (
   return 0;
 };
 
-// apply standing alocation points to the players
+// apply standing allocation points to the players
 const applyStandingsForRace = async (req, res) => {
-  const session = await mongoose.startSession().catch(() => null);
+  const session = await mongoose.startSession();
+  
   try {
+    await session.startTransaction();
+
+    // Check for Admin role
+    if (!req.user || req.user.role !== "Admin") {
+      return res.status(403).json({
+        message: "Access denied. Admins only.",
+      });
+    }
+
     const { raceId } = req.params;
     if (!raceId || !mongoose.Types.ObjectId.isValid(raceId)) {
       return res.status(400).json({ message: "Invalid race id" });
     }
 
-    const lockedRace = await Race.findOneAndUpdate(
-      { _id: raceId, standingsApplied: { $ne: true } },
-      { $set: { standingsApplied: true, standingsAppliedAt: new Date() } },
-      { new: true }
+    // Check if standings have already been applied for this race
+    const existingRace = await Race.findById(raceId).session(session);
+    if (!existingRace) {
+      return res.status(404).json({ message: "Race not found" });
+    }
+
+    if (existingRace.standingsApplied) {
+      return res.status(400).json({ 
+        message: "Standings have already been applied for this race.",
+        raceId,
+        awards: [],
+      });
+    }
+
+    // Mark race as having standings applied
+    const updatedRace = await Race.findByIdAndUpdate(
+      raceId,
+      { 
+        $set: { 
+          standingsApplied: true, 
+          standingsAppliedAt: new Date() 
+        } 
+      },
+      { new: true, session }
     );
 
-    if (!lockedRace) {
-      return res
-        .status(400)
-        .json({ message: "Standings already applied for this race." });
-    }
+    // Load results for awarding
+    const results = await RaceResult.find({ race: raceId })
+      .sort({ finishingPosition: 1 })
+      .session(session);
 
-    // load results for awarding
-    const results = await RaceResult.find({ race: raceId }).sort({
-      finishingPosition: 1,
-    });
     if (!results || results.length === 0) {
-      await Race.findByIdAndUpdate(raceId, {
-        $unset: { standingsApplied: "", standingsAppliedAt: "" },
+      // Rollback the race update if no results found
+      await Race.findByIdAndUpdate(
+        raceId,
+        { $unset: { standingsApplied: "", standingsAppliedAt: "" } },
+        { session }
+      );
+      await session.abortTransaction();
+      return res.status(404).json({ 
+        message: "No race results found for this race" 
       });
-      return res
-        .status(404)
-        .json({ message: "No race results found for this race" });
     }
 
-    // load allocation map
-    const allocations = await StandingPointAllocation.find({});
+    // Load allocation map
+    const allocations = await StandingPointAllocation.find({}).session(session);
     const allocationMap = buildAllocationMap(allocations);
 
-    // determine awards
+    // Determine awards
     const awards = [];
     for (const rr of results) {
       const pos = Number(rr.finishingPosition);
       const pts = determinePointsForPosition(
         pos,
-        !!lockedRace.isChampionship,
+        !!updatedRace.isChampionship,
         allocationMap
       );
       if (pts > 0) {
@@ -129,44 +158,59 @@ const applyStandingsForRace = async (req, res) => {
     }
 
     if (awards.length === 0) {
+      await session.commitTransaction();
       return res.status(200).json({
         message: "No allocations configured; race marked as applied",
+        raceId,
         awards: [],
       });
     }
 
-    const updateOps = awards.map((a) =>
+    // Apply points to player standings using upsert with $inc
+    const updateOps = awards.map((award) =>
       PlayerStanding.findOneAndUpdate(
-        { player: a.player },
-        { $inc: { points: a.points }, $set: { playerName: a.playerName } },
-        { upsert: true, new: true, setDefaultsOnInsert: true }
+        { player: award.player },
+        { 
+          $inc: { points: award.points },
+          $setOnInsert: { 
+            player: award.player,
+            playerName: award.playerName 
+          }
+        },
+        { 
+          upsert: true, 
+          new: true, 
+          setDefaultsOnInsert: true,
+          session 
+        }
       )
     );
+
     await Promise.all(updateOps);
 
-    // Return aggregated standings
+    // Get updated standings
     const aggregated = await PlayerStanding.aggregate([
-      {
-        $group: {
-          _id: "$player",
-          points: { $sum: "$points" },
-          playerName: { $first: "$playerName" },
-        },
-      },
       {
         $lookup: {
           from: "players",
-          localField: "_id",
+          localField: "player",
           foreignField: "_id",
           as: "playerDoc",
         },
       },
-      { $unwind: { path: "$playerDoc", preserveNullAndEmptyArrays: true } },
+      { 
+        $unwind: { 
+          path: "$playerDoc", 
+          preserveNullAndEmptyArrays: true 
+        } 
+      },
       {
         $project: {
           _id: 0,
-          player: "$_id",
-          playerName: 1,
+          player: "$player",
+          playerName: {
+            $ifNull: ["$playerDoc.name", "$playerName"]
+          },
           points: 1,
           playerDoc: {
             _id: "$playerDoc._id",
@@ -177,58 +221,64 @@ const applyStandingsForRace = async (req, res) => {
         },
       },
       { $sort: { points: -1 } },
-    ]);
+    ]).session(session);
+
+    await session.commitTransaction();
 
     return res.status(200).json({
-      message: "Standings applied for race.",
+      message: "Standings applied for race successfully.",
       raceId,
       awards,
       standings: aggregated,
     });
+
   } catch (err) {
     console.error("applyStandingsForRace err:", err);
-    try {
-      if (req.params && req.params.raceId) {
-        await Race.findByIdAndUpdate(req.params.raceId, {
-          $unset: { standingsApplied: "", standingsAppliedAt: "" },
-        });
-      }
-    } catch (undoErr) {
-      console.error("Failed to rollback race.standingsApplied:", undoErr);
-    }
-    return res
-      .status(500)
-      .json({ message: "Server error", error: err.message });
+    
+    // Rollback transaction
+    await session.abortTransaction();
+    
+    return res.status(500).json({ 
+      message: "Server error", 
+      error: err.message 
+    });
   } finally {
-    if (session) session.endSession();
+    session.endSession();
   }
 };
 
 // get complete standing board
 const getStandings = async (req, res) => {
   try {
+    // Check for Admin role
+    if (!req.user || req.user.role !== "Admin") {
+      return res.status(403).json({
+        message: "Access denied. Admins only.",
+      });
+    }
+
     const aggregated = await PlayerStanding.aggregate([
-      {
-        $group: {
-          _id: "$player",
-          points: { $sum: "$points" },
-          playerName: { $first: "$playerName" },
-        },
-      },
       {
         $lookup: {
           from: "players",
-          localField: "_id",
+          localField: "player",
           foreignField: "_id",
           as: "playerDoc",
         },
       },
-      { $unwind: { path: "$playerDoc", preserveNullAndEmptyArrays: true } },
+      { 
+        $unwind: { 
+          path: "$playerDoc", 
+          preserveNullAndEmptyArrays: true 
+        } 
+      },
       {
         $project: {
           _id: 0,
-          player: "$_id",
-          playerName: 1,
+          player: "$player",
+          playerName: {
+            $ifNull: ["$playerDoc.name", "$playerName"]
+          },
           points: 1,
           playerDoc: {
             _id: "$playerDoc._id",
@@ -240,14 +290,17 @@ const getStandings = async (req, res) => {
       },
       { $sort: { points: -1 } },
     ]);
-    return res
-      .status(200)
-      .json({ message: "Standings fetched", data: aggregated });
+
+    return res.status(200).json({ 
+      message: "Standings fetched successfully", 
+      data: aggregated 
+    });
   } catch (err) {
     console.error("getStandings err:", err);
-    return res
-      .status(500)
-      .json({ message: "Server error", error: err.message });
+    return res.status(500).json({ 
+      message: "Server error", 
+      error: err.message 
+    });
   }
 };
 

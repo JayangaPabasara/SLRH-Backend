@@ -8,6 +8,7 @@ const createLeaderBoard = async (req, res) => {
   try {
     const { raceId } = req.body;
 
+    // access role check
     if (!req.user || req.user.role !== "Admin") {
       return res.status(403).json({ message: "Access denied." });
     }
@@ -65,6 +66,11 @@ const createLeaderBoard = async (req, res) => {
 // Get leaderboard by race (with Redis cache)
 const getLeaderboardByRace = async (req, res) => {
   try {
+    // access role check
+    if (!req.user || req.user.role !== "Admin") {
+      return res.status(403).json({ message: "Access denied." });
+    }
+
     const { raceId } = req.params;
     const cacheKey = `leaderboard:${raceId}`;
 
@@ -88,6 +94,11 @@ const getLeaderboardByRace = async (req, res) => {
 // Update leaderboard entry
 const updateLeaderboardEntry = async (req, res) => {
   try {
+    // access role check
+    if (!req.user || req.user.role !== "Admin") {
+      return res.status(403).json({ message: "Access denied." });
+    }
+
     const { id } = req.params;
     const updateData = req.body;
 
@@ -104,7 +115,7 @@ const updateLeaderboardEntry = async (req, res) => {
       await redis.del(`leaderboard:${updated.raceId}`);
 
       // Emit update to socket clients
-      getIO().to(updated.raceId.toString()).emit("leaderboardUpdated", updated);
+      io.to(updated.raceId.toString()).emit("leaderboardUpdated", updated);
     }
 
     res.status(200).json(updated);

@@ -1,5 +1,4 @@
 import express from "express";
-import multer from "multer";
 import {
   uploadGallery,
   getAllGalleries,
@@ -10,10 +9,9 @@ import {
   addSinglePhotoToGallery,
 } from "../controllers/photoController.js";
 import authMiddleware from "../middleware/authMiddleware.js";
+import upload from "../middleware/uploadMiddleware.js";
 
 const photoRouter = express.Router();
-const storage = multer.memoryStorage();
-const upload = multer({ storage });
 
 photoRouter.post(
   "/upload",
