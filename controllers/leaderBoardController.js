@@ -8,7 +8,6 @@ const createLeaderBoard = async (req, res) => {
   try {
     const { raceId } = req.body;
 
-    // access role check
     if (!req.user || req.user.role !== "Admin") {
       return res.status(403).json({ message: "Access denied." });
     }
@@ -43,10 +42,17 @@ const createLeaderBoard = async (req, res) => {
 
     const createdEntries = await LeaderBoard.insertMany(leaderboardEntries);
 
-    // Invalidate Redis cache for this race
-    await redis.del(`leaderboard:${raceId}`);
+    // Try to invalidate Redis cache if possible
+    try {
+      if (redis && redis.isOpen) {
+        await redis.del(`leaderboard:${raceId}`);
+      }
+    } catch (redisErr) {
+      console.warn("Failed to clear Redis cache:", redisErr.message);
+    }
 
     const responseData = createdEntries.map((entry) => ({
+      _id: entry._id,
       driverName: entry.driverName,
       team: entry.team,
       lap: entry.lap,
@@ -54,11 +60,20 @@ const createLeaderBoard = async (req, res) => {
       position: entry.position,
     }));
 
+    // Emit new leaderboard to socket clients (if socket available)
+    try {
+      const io = getIO();
+      io.to(String(race._id)).emit("leaderboardInitialized", responseData);
+    } catch (e) {
+      console.warn("Socket emit failed:", e.message);
+    }
+
     res.status(201).json({
       message: "Leaderboard initialized from race participants.",
       data: responseData,
     });
   } catch (err) {
+    console.error("createLeaderBoard err:", err);
     res.status(500).json({ message: "Server error", error: err.message });
   }
 };
@@ -66,7 +81,6 @@ const createLeaderBoard = async (req, res) => {
 // Get leaderboard by race (with Redis cache)
 const getLeaderboardByRace = async (req, res) => {
   try {
-    // access role check
     if (!req.user || req.user.role !== "Admin") {
       return res.status(403).json({ message: "Access denied." });
     }
@@ -74,17 +88,35 @@ const getLeaderboardByRace = async (req, res) => {
     const { raceId } = req.params;
     const cacheKey = `leaderboard:${raceId}`;
 
-    const cachedData = await redis.get(cacheKey);
+    // Try reading from redis, but if it fails use DB fallback
+    let cachedData = null;
+    try {
+      if (redis && redis.isOpen) {
+        cachedData = await redis.get(cacheKey);
+      }
+    } catch (redisErr) {
+      console.warn("Redis GET failed:", redisErr.message);
+      cachedData = null;
+    }
+
     if (cachedData) {
       return res.status(200).json(JSON.parse(cachedData));
     }
 
     const leaderboard = await LeaderBoard.find({ raceId }).sort("position");
 
-    await redis.set(cacheKey, JSON.stringify(leaderboard), "EX", 60);
+    try {
+      if (redis && redis.isOpen) {
+        // node-redis v4 syntax: set(key, value, { EX: seconds })
+        await redis.set(cacheKey, JSON.stringify(leaderboard), { EX: 60 });
+      }
+    } catch (redisErr) {
+      console.warn("Redis SET failed:", redisErr.message);
+    }
 
     res.status(200).json(leaderboard);
   } catch (err) {
+    console.error("getLeaderboardByRace err:", err);
     res
       .status(500)
       .json({ message: "Error fetching leaderboard", error: err.message });
@@ -94,7 +126,6 @@ const getLeaderboardByRace = async (req, res) => {
 // Update leaderboard entry
 const updateLeaderboardEntry = async (req, res) => {
   try {
-    // access role check
     if (!req.user || req.user.role !== "Admin") {
       return res.status(403).json({ message: "Access denied." });
     }
@@ -110,16 +141,26 @@ const updateLeaderboardEntry = async (req, res) => {
       return res.status(404).json({ message: "Leaderboard entry not found." });
     }
 
-    if (updated) {
-      // Invalidate cache on update
-      await redis.del(`leaderboard:${updated.raceId}`);
+    // Invalidate cache on update
+    try {
+      if (redis && redis.isOpen) {
+        await redis.del(`leaderboard:${updated.raceId}`);
+      }
+    } catch (redisErr) {
+      console.warn("Redis DEL failed:", redisErr.message);
+    }
 
-      // Emit update to socket clients
-      io.to(updated.raceId.toString()).emit("leaderboardUpdated", updated);
+    // Emit update to socket clients
+    try {
+      const io = getIO();
+      io.to(String(updated.raceId)).emit("leaderboardUpdated", updated);
+    } catch (e) {
+      console.warn("Socket emit failed:", e.message);
     }
 
     res.status(200).json(updated);
   } catch (err) {
+    console.error("updateLeaderboardEntry err:", err);
     res
       .status(500)
       .json({ message: "Error updating leaderboard", error: err.message });
