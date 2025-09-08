@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import slugify from "slugify";
 
 const playerSchema = new mongoose.Schema(
   {
@@ -131,6 +132,21 @@ const playerSchema = new mongoose.Schema(
       },
     ],
 
+    // --- Fan Votes ---
+    votes: [
+      {
+        userId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "Fan",
+          required: true,
+        },
+        createdAt: {
+          type: Date,
+          default: Date.now,
+        },
+      },
+    ],
+
     // --- Featured Flag ---
     isFeatured: {
       type: Boolean,
@@ -141,6 +157,19 @@ const playerSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+playerSchema.index({ firstName: "text", lastName: "text", nickname: "text" });
+
+playerSchema.add({ slug: { type: String, index: true } });
+
+playerSchema.pre('save', function(next) {
+  if (this.isModified('name') || !this.slug) {
+    const base = slugify(this.name || '', { lower: true, strict: true }).slice(0, 80);
+    const suffix = this._id ? String(this._id).slice(-6) : Date.now().toString().slice(-6);
+    this.slug = `${base}-${suffix}`;
+  }
+  next();
+});
 
 const Player = mongoose.model("Player", playerSchema);
 export default Player;

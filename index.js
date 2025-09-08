@@ -25,6 +25,7 @@ import leaderboardRouter from "./routes/leaderBoardRoutes.js";
 import newsAndBlogsRouter from "./routes/newsAndBlogsRoutes.js";
 import raceResultRouter from "./routes/raceResultesRoutes.js";
 import standingRouters from "./routes/standingRoutes.js";
+import searchRouter from "./routes/searchRoutes.js";
 
 dotenv.config();
 
@@ -41,9 +42,12 @@ const io = initSocket(server);
 app.use(bodyParser.json());
 app.use(
   cors({
-    origin: "https://slrh-admin-frontend.vercel.app",
+    origin: [
+      "https://slrh-admin-frontend.vercel.app",
+      "https://slrh-fan-frontend.vercel.app",
+    ],
     credentials: true,
-    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"], 
+    methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
     allowedHeaders: ["Content-Type", "Authorization"],
   })
 );
@@ -66,6 +70,7 @@ app.use("/api/leaderboard", leaderboardRouter);
 app.use("/api/news-and-blogs", newsAndBlogsRouter);
 app.use("/api/race-results", raceResultRouter);
 app.use("/api/standing", standingRouters);
+app.use("/api/search", searchRouter);
 
 // Schedule
 publishScheduledNotifications();
@@ -85,5 +90,4 @@ mongoose
   .then(() => console.log("MongoDB Connected"))
   .catch((err) => {
     console.error("MongoDB connection error:", err);
-    // optional: process.exit(1) if DB is critical
   });

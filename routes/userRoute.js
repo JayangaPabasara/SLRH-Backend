@@ -15,8 +15,12 @@ import {
   fetchAllMembers,
   deleteAMember,
   toggleMemberStatus,
+  uploadProfilePicture,
+  verifyPassword,
+  changePassword,
 } from "../controllers/userController.js";
 import authMiddleware from "../middleware/authMiddleware.js";
+import upload from "../middleware/uploadMiddleware.js";
 
 const userRouter = Router();
 
@@ -42,5 +46,14 @@ userRouter.get("/fetch-all/profile", authMiddleware, getAllFans);
 userRouter.delete("/profile/delete/:id", authMiddleware, deleteFan);
 userRouter.put("/status/update/:id", authMiddleware, updateFanStatus);
 userRouter.get("/fan/profile/:id", authMiddleware, fetchFanProfileById);
+
+userRouter.post(
+  "/upload-profile-photo",
+  authMiddleware,
+  upload.single("photo"),
+  uploadProfilePicture
+);
+userRouter.post("/verify-password", authMiddleware, verifyPassword);
+userRouter.post("/change-password", authMiddleware, changePassword);
 
 export default userRouter;

@@ -84,11 +84,11 @@ const updateRaceResult = async (req, res) => {
   }
 };
 
-const fetchRaceResultByRaceId = async (req, res) => {
+const fetchPublicRaceResultByRaceId = async (req, res) => {
   try {
     const { id } = req.params;
+    console.log("hi..", id);
 
-    // Find all results for the given race and populate player & race details
     const results = await RaceResult.find({ race: id })
       .populate({
         path: "race",
@@ -96,19 +96,13 @@ const fetchRaceResultByRaceId = async (req, res) => {
       })
       .populate({
         path: "player",
-        select: "name nationality profilePicture",
+        select: "name nationality profilePicture teamName",
       })
       .sort({ finishingPosition: 1 });
 
-    if (!results || results.length === 0) {
-      return res
-        .status(404)
-        .json({ message: "No results found for this race." });
-    }
-
     res.status(200).json({
       message: "Race results fetched successfully.",
-      data: results,
+      data: results || [],
     });
   } catch (error) {
     console.error("Error fetching race results:", error);
@@ -116,4 +110,4 @@ const fetchRaceResultByRaceId = async (req, res) => {
   }
 };
 
-export { saveRaceResults, updateRaceResult, fetchRaceResultByRaceId };
+export { saveRaceResults, updateRaceResult, fetchPublicRaceResultByRaceId };

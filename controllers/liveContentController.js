@@ -143,6 +143,46 @@ const deleteLiveCoverage = async (req, res) => {
   }
 };
 
+// Fetch public blogs
+const fetchPublicLiveBlogs = async (req, res) => {
+  try {
+    const blogs = await LiveCoverage.find({
+      type: "Blog",
+      adminApproval: true,
+      privacy: "Public",
+    }).sort({ createdAt: -1 });
+
+    res.status(200).json({
+      message: "Fetched public blogs successfully.",
+      data: blogs,
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: "Failed to fetch public blogs",
+      error: error.message,
+    });
+  }
+};
+
+// Fetch public streams
+const fetchPublicStreams = async (req, res) => {
+  try {
+    const streams = await Race.find({
+      "liveCoverage.privacy": "Public",
+    }).sort({ "liveCoverage.scheduledDateTime": -1 });
+
+    res.status(200).json({
+      message: "Fetched public streams successfully.",
+      data: streams,
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: "Failed to fetch public streams",
+      error: error.message,
+    });
+  }
+};
+
 export {
   addBlog,
   addStream,
@@ -150,4 +190,6 @@ export {
   fetchAllLiveCoverage,
   fetchLiveCoverageById,
   deleteLiveCoverage,
+  fetchPublicLiveBlogs,
+  fetchPublicStreams,
 };

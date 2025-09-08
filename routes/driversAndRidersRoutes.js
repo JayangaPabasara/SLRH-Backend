@@ -1,7 +1,7 @@
 import express from "express";
 import authMiddleware from "../middleware/authMiddleware.js";
 import {
-  addPlayer,
+   addPlayer,
   fetchPlayerById,
   fetchPlayers,
   editPlayer,
@@ -12,6 +12,12 @@ import {
   deleteHighlightVideo,
   editHighlightPhoto,
   editHighlightVideo,
+  publicAddRating,
+  publicFetchFilters,
+  publicFetchPlayerById,
+  publicFetchPlayers,
+  togglePlayerVote,
+  getPlayerVotes,
 } from "../controllers/driversAndRidersController.js";
 import upload from "../middleware/uploadMiddleware.js";
 
@@ -80,5 +86,19 @@ driversAndRidersRouter.delete(
   authMiddleware,
   deleteHighlightVideo
 );
+
+// public routes
+driversAndRidersRouter.get("/public/fetch", publicFetchPlayers);
+driversAndRidersRouter.get("/public/fetch/filters", publicFetchFilters);
+driversAndRidersRouter.get("/public/fetch/:id", publicFetchPlayerById);
+driversAndRidersRouter.post(
+  "/public/rate/:id",
+  authMiddleware,
+  publicAddRating
+);
+
+//voting
+driversAndRidersRouter.post("/:id/vote", authMiddleware, togglePlayerVote);
+driversAndRidersRouter.get("/:id/votes", getPlayerVotes);
 
 export default driversAndRidersRouter;

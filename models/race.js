@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import slugify from "slugify";
 
 // --- Medical Members Schema ---
 const MedicalMemberSchema = mongoose.Schema(
@@ -45,26 +46,44 @@ const PlayerSchema = mongoose.Schema(
 );
 
 // --- Fan Ratings Schema ---
-const FanRatingSchema = mongoose.Schema(
+const FanRatingSchema = mongoose.Schema({
+  userId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Fan",
+    required: true,
+  },
+  rating: {
+    type: Number,
+    min: 1,
+    max: 5,
+    required: true,
+  },
+  comment: {
+    type: String,
+  },
+  createdAt: {
+    type: Date,
+    default: Date.now,
+  },
+});
+
+// --- Behind The Scenes Schema ---
+const BehindTheScenesSchema = mongoose.Schema(
   {
-    userId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Fan",
-      required: true,
-    },
-    rating: {
-      type: Number,
-      min: 1,
-      max: 5,
-      required: true,
-    },
-    comment: {
-      type: String,
-    },
-    createdAt: {
-      type: Date,
-      default: Date.now,
-    },
+    photos: [
+      {
+        url: { type: String, required: true },
+        filename: { type: String, required: true },
+        uploadedAt: { type: Date, default: Date.now },
+      },
+    ],
+    videos: [
+      {
+        platform: { type: String, default: "" },
+        embedUrl: { type: String, required: true },
+        addedAt: { type: Date, default: Date.now },
+      },
+    ],
   },
   { _id: false }
 );
@@ -221,9 +240,48 @@ const RaceSchema = mongoose.Schema(
         default: false,
       },
     },
+
+    // --- Fan Votes ---
+    votes: [
+      {
+        userId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "Fan",
+          required: true,
+        },
+        createdAt: {
+          type: Date,
+          default: Date.now,
+        },
+      },
+    ],
+
+    // --- Behind The Scenes ---
+    behindTheScenes: {
+      type: BehindTheScenesSchema,
+      default: { photos: [], videos: [] },
+    },
+
+    tags: {
+      type: [String],
+      default: [],
+    },
   },
   { timestamps: true }
 );
+
+RaceSchema.index({ name: "text", trackName: "text", location: "text", category: "text" });
+
+RaceSchema.add({ slug: { type: String, index: true } });
+
+RaceSchema.pre('save', function(next) {
+  if (this.isModified('name') || !this.slug) {
+    const base = slugify(this.name || '', { lower: true, strict: true }).slice(0, 80);
+    const suffix = this._id ? String(this._id).slice(-6) : Date.now().toString().slice(-6);
+    this.slug = `${base}-${suffix}`;
+  }
+  next();
+});
 
 const Race = mongoose.model("Race", RaceSchema);
 

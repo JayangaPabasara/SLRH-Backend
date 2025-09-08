@@ -4,15 +4,34 @@ import AdminPanelUser from "../models/adminPanelUser.js";
 import crypto from "crypto";
 import sendEmail from "../utils/sendEmail.js";
 import Fan from "../models/fan.js";
+import s3 from "../utils/s3.js";
+import sharp from "sharp";
+import { v4 as uuidv4 } from "uuid";
+import { PutObjectCommand } from "@aws-sdk/client-s3";
+
+const BUCKET_NAME = process.env.S3_BUCKET_NAME;
+const CDN_URL = "https://d1e47042byy34l.cloudfront.net";
 
 /** Fan's Functionality **/
-// Fan registration
+// helper to validate password
+const isStrongPassword = (pw) => {
+  if (!pw || typeof pw !== "string") return false;
+  const lengthOk = pw.length >= 8;
+  const hasUpper = /[A-Z]/.test(pw);
+  const hasLower = /[a-z]/.test(pw);
+  const hasNumber = /\d/.test(pw);
+  const hasSpecial = /[^A-Za-z0-9]/.test(pw);
+  return lengthOk && hasUpper && hasLower && hasNumber && hasSpecial;
+};
+
+// register a fan
 const registerUser = async (req, res) => {
   try {
     const {
       fullName,
       email,
       password,
+      confirmPassword,
       phoneNumber,
       addressLineOne,
       addressLineTwo,
@@ -20,14 +39,34 @@ const registerUser = async (req, res) => {
       zipCode,
     } = req.body;
 
-    // Hash password
-    const hashedPassword = bcrypt.hashSync(password, 10);
+    // basic presence checks
+    if (!fullName || !email || !password) {
+      return res
+        .status(400)
+        .json({ message: "Full name, email and password are required." });
+    }
+
+    // Check password == confirmPassword
+    if (password !== confirmPassword) {
+      return res.status(400).json({ message: "Passwords do not match." });
+    }
+
+    // Validate password strength
+    if (!isStrongPassword(password)) {
+      return res.status(400).json({
+        message:
+          "Password must be at least 8 characters and include uppercase, lowercase, number and special character.",
+      });
+    }
 
     // Check if user already exists
     const existingUser = await Fan.findOne({ email });
     if (existingUser) {
       return res.status(400).json({ message: "User already exists." });
     }
+
+    // Hash password
+    const hashedPassword = bcrypt.hashSync(password, 10);
 
     // Create new user
     const newUser = new Fan({
@@ -44,6 +83,7 @@ const registerUser = async (req, res) => {
 
     res.status(201).json({ message: "User registered successfully." });
   } catch (error) {
+    console.error("registerUser error:", error);
     res
       .status(500)
       .json({ message: "Registration failed.", error: error.message });
@@ -79,7 +119,13 @@ const loginUser = async (req, res) => {
     );
 
     // Login successful
-    res.status(200).json({ message: "Login successful.", token });
+    res.status(200).json({
+      message: "Login successful.",
+      token,
+      fullName: user.fullName,
+      userId: user._id,
+      profilePicture: user.profilePicture,
+    });
   } catch (error) {
     res.status(500).json({ message: "Login failed.", error: error.message });
   }
@@ -298,13 +344,6 @@ const registerAdminPanelMember = async (req, res) => {
   try {
     const { name, email, password, role } = req.body;
 
-    // Check for admin role
-    if (req.user.role !== "Admin") {
-      return res
-        .status(403)
-        .json({ message: "Only admin can register members" });
-    }
-
     // Hash password
     const hashedPassword = bcrypt.hashSync(password, 10);
 
@@ -325,6 +364,7 @@ const registerAdminPanelMember = async (req, res) => {
 
     res.status(201).json({ message: "Member registered successfully." });
   } catch (error) {
+    console.log(error);
     res
       .status(500)
       .json({ message: "Registration failed.", error: error.message });
@@ -343,11 +383,9 @@ const loginAdminPanelMember = async (req, res) => {
     }
 
     if (!member.isActive) {
-      return res
-        .status(403)
-        .json({
-          message: "Your account is inactive. Please contact administrator.",
-        });
+      return res.status(403).json({
+        message: "Your account is inactive. Please contact administrator.",
+      });
     }
 
     const isPasswordValid = bcrypt.compareSync(password, member.password);
@@ -446,6 +484,132 @@ const toggleMemberStatus = async (req, res) => {
   }
 };
 
+const uploadProfilePicture = async (req, res) => {
+  try {
+    if (!req.user || !req.user.userId) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+
+    if (!req.file) {
+      return res.status(400).json({ message: "No file uploaded" });
+    }
+
+    // Build filename
+    const filename = `${uuidv4()}_${req.file.originalname.replace(
+      /\s+/g,
+      "_"
+    )}`;
+
+    // Optimize image using sharp
+    const optimizedBuffer = await sharp(req.file.buffer)
+      .resize(1024, null, { fit: "cover" })
+      .jpeg({ quality: 80 })
+      .toBuffer();
+
+    // Upload to S3
+    const params = {
+      Bucket: BUCKET_NAME,
+      Key: filename,
+      Body: optimizedBuffer,
+      ContentType: "image/jpeg",
+    };
+
+    await s3.send(new PutObjectCommand(params));
+
+    const imageUrl = `${CDN_URL}/${filename}`;
+
+    // Update Fan model
+    const updated = await Fan.findByIdAndUpdate(
+      req.user.userId,
+      { profilePicture: imageUrl },
+      {
+        new: true,
+        select: "-password -passwordResetToken -passwordResetExpires",
+      }
+    );
+
+    if (!updated) return res.status(404).json({ message: "Fan not found" });
+
+    return res.status(200).json({
+      message: "Profile picture uploaded",
+      profilePicture: imageUrl,
+      user: updated,
+    });
+  } catch (err) {
+    console.error("uploadProfilePicture error:", err);
+    return res
+      .status(500)
+      .json({ message: "Upload failed", error: err.message });
+  }
+};
+
+const verifyPassword = async (req, res) => {
+  try {
+    const { password } = req.body;
+    if (!password)
+      return res.status(400).json({ message: "Password required" });
+
+    const user = await Fan.findById(req.user.userId).select("+password");
+    if (!user) return res.status(404).json({ message: "User not found" });
+
+    const valid = bcrypt.compareSync(password, user.password);
+    if (!valid) return res.status(401).json({ message: "Invalid password" });
+
+    return res.status(200).json({ message: "Password verified" });
+  } catch (err) {
+    console.error("verifyPassword error:", err);
+    return res
+      .status(500)
+      .json({ message: "Verification failed", error: err.message });
+  }
+};
+
+const changePassword = async (req, res) => {
+  try {
+    const { currentPassword, newPassword, confirmNewPassword } = req.body;
+    if (!currentPassword || !newPassword || !confirmNewPassword) {
+      return res.status(400).json({ message: "All fields are required" });
+    }
+    if (newPassword !== confirmNewPassword) {
+      return res.status(400).json({ message: "New passwords do not match" });
+    }
+    const isStrongPassword = (pw) => {
+      if (!pw || typeof pw !== "string") return false;
+      const lengthOk = pw.length >= 8;
+      const hasUpper = /[A-Z]/.test(pw);
+      const hasLower = /[a-z]/.test(pw);
+      const hasNumber = /\d/.test(pw);
+      const hasSpecial = /[^A-Za-z0-9]/.test(pw);
+      return lengthOk && hasUpper && hasLower && hasNumber && hasSpecial;
+    };
+    if (!isStrongPassword(newPassword)) {
+      return res.status(400).json({
+        message:
+          "Password must be at least 8 characters and include uppercase, lowercase, number and special character.",
+      });
+    }
+
+    const user = await Fan.findById(req.user.userId).select("+password");
+    if (!user) return res.status(404).json({ message: "User not found" });
+
+    const currentValid = bcrypt.compareSync(currentPassword, user.password);
+    if (!currentValid)
+      return res.status(401).json({ message: "Current password is incorrect" });
+
+    user.password = await bcrypt.hash(newPassword, 10);
+    user.passwordResetToken = undefined;
+    user.passwordResetExpires = undefined;
+    await user.save();
+
+    return res.status(200).json({ message: "Password changed successfully" });
+  } catch (err) {
+    console.error("changePassword error:", err);
+    return res
+      .status(500)
+      .json({ message: "Failed to change password", error: err.message });
+  }
+};
+
 export {
   registerUser,
   loginUser,
@@ -462,4 +626,7 @@ export {
   fetchAllMembers,
   deleteAMember,
   toggleMemberStatus,
+  uploadProfilePicture,
+  verifyPassword,
+  changePassword,
 };

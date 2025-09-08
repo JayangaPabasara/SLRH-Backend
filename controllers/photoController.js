@@ -100,7 +100,7 @@ const addSinglePhotoToGallery = async (req, res) => {
       return res.status(400).json({ error: "No image uploaded" });
     }
 
-    // Generate filename & optimize
+    // Generate filename and optimize
     const filename = `${uuidv4()}_${req.file.originalname.replace(
       /\s+/g,
       "_"
@@ -125,6 +125,7 @@ const addSinglePhotoToGallery = async (req, res) => {
       url: `${CDN_URL}/${filename}`,
       filename,
       uploadedAt: new Date(),
+      highlight: false,
     };
 
     // Add picture to gallery
@@ -350,6 +351,136 @@ const replaceImageInGallery = async (req, res) => {
   }
 };
 
+// Public functions
+// Get Public Galleries (for front-end)
+const getPublicGalleries = async (req, res) => {
+  try {
+    const { category, search, limit = 20, page = 1 } = req.query;
+
+    const filter = { visibility: "Public" };
+
+    if (category) {
+      filter.category = new RegExp(category, "i");
+    }
+
+    if (search) {
+      filter.$or = [
+        { title: new RegExp(search, "i") },
+        { description: new RegExp(search, "i") },
+        { tags: { $in: [new RegExp(search, "i")] } },
+      ];
+    }
+
+    const skip = (page - 1) * parseInt(limit);
+
+    const galleries = await Photo.find(filter)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(parseInt(limit));
+
+    const total = await Photo.countDocuments(filter);
+
+    res.json({
+      data: galleries,
+      meta: {
+        total,
+        page: parseInt(page),
+        limit: parseInt(limit),
+        totalPages: Math.ceil(total / parseInt(limit)),
+      },
+    });
+  } catch (err) {
+    console.error("Fetch Public Galleries Error:", err);
+    res
+      .status(500)
+      .json({ error: "Failed to fetch galleries", details: err.message });
+  }
+};
+
+// Get Highlight Photos
+const getHighlightPhotos = async (req, res) => {
+  try {
+    const galleries = await Photo.find({ visibility: "Public" }).sort({
+      createdAt: -1,
+    });
+
+    const highlightPhotos = [];
+    galleries.forEach((gallery) => {
+      gallery.pictures.forEach((picture) => {
+        if (picture.highlight) {
+          highlightPhotos.push({
+            ...picture.toObject(),
+            galleryId: gallery._id,
+            galleryTitle: gallery.title,
+            category: gallery.category,
+          });
+        }
+      });
+    });
+
+    res.json({ data: highlightPhotos });
+  } catch (err) {
+    console.error("Fetch Highlight Photos Error:", err);
+    res
+      .status(500)
+      .json({
+        error: "Failed to fetch highlight photos",
+        details: err.message,
+      });
+  }
+};
+
+// Toggle Picture Highlight Status
+const togglePictureHighlight = async (req, res) => {
+  try {
+    const { galleryId, filename } = req.params;
+
+    // Check permissions
+    if (
+      !req.user ||
+      (req.user.role !== "Admin" &&
+        req.user.role !== "Photographer" &&
+        req.user.role !== "Editor")
+    ) {
+      return res.status(403).json({
+        message: "Access denied. Admins or Photographers or Editors only.",
+      });
+    }
+
+    const gallery = await Photo.findById(galleryId);
+    if (!gallery) {
+      return res.status(404).json({ error: "Gallery not found" });
+    }
+
+    const pictureIndex = gallery.pictures.findIndex(
+      (pic) => pic.filename === filename
+    );
+    if (pictureIndex === -1) {
+      return res.status(404).json({ error: "Picture not found in gallery" });
+    }
+
+    // Toggle highlight status
+    gallery.pictures[pictureIndex].highlight =
+      !gallery.pictures[pictureIndex].highlight;
+    await gallery.save();
+
+    res.json({
+      message: `Picture highlight status ${
+        gallery.pictures[pictureIndex].highlight ? "enabled" : "disabled"
+      }`,
+      picture: gallery.pictures[pictureIndex],
+    });
+  } catch (err) {
+    console.error("Toggle Picture Highlight Error:", err);
+    res
+      .status(500)
+      .json({
+        error: "Failed to toggle highlight status",
+        details: err.message,
+      });
+  }
+};
+
 export {
   uploadGallery,
   addSinglePhotoToGallery,
@@ -358,4 +489,7 @@ export {
   updateGallery,
   deleteImageFromGallery,
   replaceImageInGallery,
+  togglePictureHighlight,
+  getPublicGalleries,
+  getHighlightPhotos,
 };

@@ -256,6 +256,218 @@ const getApprovedBlogs = async (req, res) => {
   }
 };
 
+//Hero section controls
+// Get all news and blogs (PUBLIC)
+const getAllNewsAndBlogsPublic = async (req, res) => {
+  try {
+    const entries = await NewsAndBlog.find({
+      adminApproval: { $ne: false },
+    }).sort({ createdAt: -1 });
+
+    res.json({
+      message: "Entries fetched successfully.",
+      entries,
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: "Failed to fetch entries.",
+      error: error.message,
+    });
+  }
+};
+
+// Get latest news/blog entries (PUBLIC)
+const getLatestNews = async (req, res) => {
+  try {
+    const latestEntries = await NewsAndBlog.find({
+      type: "News",
+    })
+      .sort({ createdAt: -1 })
+      .limit(3)
+      .lean();
+
+    if (!latestEntries || latestEntries.length === 0) {
+      return res.status(404).json({
+        message: "No news or blog entries found",
+        entries: [],
+      });
+    }
+
+    // return as entries array
+    res.json({
+      message: "Latest entries fetched successfully.",
+      entries: latestEntries,
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: "Failed to fetch latest entries.",
+      error: error.message,
+    });
+  }
+};
+
+// Get single entry (PUBLIC)
+const getSingleEntryPublic = async (req, res) => {
+  try {
+    const entry = await NewsAndBlog.findOne({
+      _id: req.params.id,
+      adminApproval: { $ne: false },
+    }).populate({
+      path: "comments.userId",
+      model: "Fan",
+      select: "fullName profilePicture email",
+    });
+
+    if (!entry) {
+      return res.status(404).json({ message: "Entry not found." });
+    }
+
+    res.json({
+      message: "Entry fetched successfully.",
+      entry,
+    });
+  } catch (error) {
+    console.error("getSingleEntryPublic error:", error);
+    res.status(500).json({
+      message: "Failed to fetch entry.",
+      error: error.message,
+    });
+  }
+};
+
+// Return only approved blogs (public)
+const getPublicBlogs = async (req, res) => {
+  try {
+    const blogs = await NewsAndBlog.find({
+      type: "Blog",
+      adminApproval: true,
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    res.json({ message: "Public blogs fetched.", blogs });
+  } catch (error) {
+    res
+      .status(500)
+      .json({ message: "Failed to fetch blogs.", error: error.message });
+  }
+};
+
+// Return only news items (public)
+const getPublicNews = async (req, res) => {
+  try {
+    const news = await NewsAndBlog.find({
+      type: "News",
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    res.json({ message: "Public news fetched.", news });
+  } catch (error) {
+    res
+      .status(500)
+      .json({ message: "Failed to fetch news.", error: error.message });
+  }
+};
+
+// Add a comment to a blog (public route)
+const addCommentPublic = async (req, res) => {
+  try {
+    const entryId = req.params.id;
+    const { comment, userId: bodyUserId } = req.body;
+
+    if (!comment || !comment.trim()) {
+      return res.status(400).json({ message: "Comment text is required." });
+    }
+
+    const entry = await NewsAndBlog.findById(entryId);
+    if (!entry) return res.status(404).json({ message: "Entry not found." });
+
+    if (entry.type !== "Blog") {
+      return res
+        .status(400)
+        .json({ message: "Comments are allowed only on Blogs." });
+    }
+
+    // prefer authenticated user if present
+    const userId = req.user && req.user._id ? req.user._id : bodyUserId;
+
+    if (!userId) {
+      return res
+        .status(400)
+        .json({ message: "User ID is required to comment." });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ message: "Invalid userId." });
+    }
+
+    const newComment = {
+      userId,
+      comment: comment.trim(),
+      timestamp: new Date(),
+    };
+
+    entry.comments.push(newComment);
+    await entry.save();
+
+    // return the entry with populated comment user info
+    const populated = await NewsAndBlog.findById(entry._id).populate({
+      path: "comments.userId",
+      model: "Fan",
+      select: "fullName profilePicture email",
+    });
+
+    res.status(201).json({
+      message: "Comment added.",
+      entry: populated,
+    });
+  } catch (error) {
+    console.error("addCommentPublic error:", error);
+    res
+      .status(500)
+      .json({ message: "Failed to add comment.", error: error.message });
+  }
+};
+
+// Subscribe endpoint (public)
+const subscribePublic = async (req, res) => {
+  try {
+    const { email, name } = req.body;
+    if (!email) return res.status(400).json({ message: "Email is required." });
+
+    // Avoid duplicates
+    const exists = await Subscriber.findOne({ email: email.toLowerCase() });
+    if (exists) {
+      return res.json({ message: "Already subscribed.", subscriber: exists });
+    }
+
+    const subscriber = new Subscriber({
+      email: email.toLowerCase(),
+      name: name || undefined,
+    });
+    await subscriber.save();
+
+    // send confirmation email (optional)
+    try {
+      await sendEmail({
+        to: email,
+        subject: "Subscribed to News & Insights",
+        text: `You've successfully subscribed to News & Insights from Sri Lankan Racing.`,
+      });
+    } catch (mailErr) {
+      console.warn("subscribePublic: failed to send email:", mailErr.message);
+    }
+
+    res.status(201).json({ message: "Subscribed successfully.", subscriber });
+  } catch (error) {
+    console.error("subscribePublic error:", error);
+    res
+      .status(500)
+      .json({ message: "Failed to subscribe.", error: error.message });
+  }
+};
+
 export {
   createNewsOrBlog,
   getAllNewsAndBlogs,
@@ -264,4 +476,11 @@ export {
   deleteNewsOrBlog,
   approveBlog,
   getApprovedBlogs,
+  getLatestNews,
+  getAllNewsAndBlogsPublic,
+  getSingleEntryPublic,
+  getPublicBlogs,
+  getPublicNews,
+  addCommentPublic,
+  subscribePublic,
 };

@@ -1,6 +1,6 @@
 import express from "express";
 import {
-  fetchRaceResultByRaceId,
+  fetchPublicRaceResultByRaceId,
   saveRaceResults,
   updateRaceResult,
 } from "../controllers/raceResultController.js";
@@ -8,12 +8,11 @@ import authMiddleware from "../middleware/authMiddleware.js";
 
 const raceResultRouter = express.Router();
 
-raceResultRouter.post("/save", authMiddleware, saveRaceResults);
-raceResultRouter.get(
-  "/fetch-race-result/:id",
-  authMiddleware,
-  fetchRaceResultByRaceId
-);
 raceResultRouter.put("/:id", authMiddleware, updateRaceResult);
+raceResultRouter.get(
+  "/fetch-public-race-result/:id",
+  fetchPublicRaceResultByRaceId
+);
+raceResultRouter.post("/save", authMiddleware, saveRaceResults);
 
 export default raceResultRouter;

@@ -1,4 +1,6 @@
 import mongoose from "mongoose";
+import slugify from "slugify";
+
 
 const VideoSchema = mongoose.Schema(
   {
@@ -40,6 +42,19 @@ const VideoSchema = mongoose.Schema(
   },
   { timestamps: true }
 );
+
+VideoSchema.index({ title: "text", description: "text", videoCreator: "text" });
+
+VideoSchema.add({ slug: { type: String, index: true } });
+
+VideoSchema.pre('save', function(next) {
+  if (this.isModified('name') || !this.slug) {
+    const base = slugify(this.name || '', { lower: true, strict: true }).slice(0, 80);
+    const suffix = this._id ? String(this._id).slice(-6) : Date.now().toString().slice(-6);
+    this.slug = `${base}-${suffix}`;
+  }
+  next();
+});
 
 const Video = mongoose.model("Video", VideoSchema);
 export default Video;

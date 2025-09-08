@@ -167,4 +167,35 @@ const updateLeaderboardEntry = async (req, res) => {
   }
 };
 
-export { createLeaderBoard, getLeaderboardByRace, updateLeaderboardEntry };
+// public end point for fetching leaderboard
+const getPublicLeaderboardByRace = async (req, res) => {
+  try {
+    const { raceId } = req.params;
+    const cacheKey = `leaderboard:${raceId}`;
+
+    // try Redis
+    const cachedData = await redis.get(cacheKey);
+    if (cachedData) {
+      return res.status(200).json({ message: "OK", data: JSON.parse(cachedData) });
+    }
+
+    // fallback: get from DB
+    const leaderboard = await LeaderBoard.find({ raceId })
+      .select("driverName team lap status position")
+      .sort({ position: 1 })
+      .lean();
+
+    // cache short TTL 
+    await redis.set(cacheKey, JSON.stringify(leaderboard), "EX", 5);
+
+    return res.status(200).json({ message: "OK", data: leaderboard });
+  } catch (err) {
+    console.error("getPublicLeaderboardByRace error:", err);
+    return res
+      .status(500)
+      .json({ message: "Error fetching leaderboard", error: err.message });
+  }
+};
+
+
+export { createLeaderBoard, getLeaderboardByRace, updateLeaderboardEntry, getPublicLeaderboardByRace };

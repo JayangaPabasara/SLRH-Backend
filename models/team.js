@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import slugify from "slugify";
 
 const teamSchema = new mongoose.Schema(
   {
@@ -21,7 +22,6 @@ const teamSchema = new mongoose.Schema(
     },
     raceCategories: {
       type: [String],
-      required: true,
       trim: true,
     },
     bestAchievements: {
@@ -31,7 +31,6 @@ const teamSchema = new mongoose.Schema(
     },
     sponsors: {
       type: [String],
-      required: true,
     },
     driversRiders: {
       type: [String],
@@ -63,17 +62,60 @@ const teamSchema = new mongoose.Schema(
       required: false,
       default: 0,
     },
-    teamHighlightPhotos: {
-      type: [String],
-    },
-    teamHighlightVideos: {
-      type: [String],
-    },
+    // --- Fan Ratings ---
+    fanRatings: [
+      {
+        fan: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "Fan",
+        },
+        rating: {
+          type: Number,
+          min: 1,
+          max: 5,
+        },
+        comment: {
+          type: String,
+        },
+        createdAt: {
+          type: Date,
+          default: Date.now,
+        },
+      },
+    ],
+
+    // --- Fan Votes ---
+    votes: [
+      {
+        userId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "Fan",
+          required: true,
+        },
+        createdAt: {
+          type: Date,
+          default: Date.now,
+        },
+      },
+    ],
   },
   {
     timestamps: true,
   }
 );
+
+teamSchema.index({ teamName: "text", description: "text", location: "text" });
+
+teamSchema.add({ slug: { type: String, index: true } });
+
+teamSchema.pre('save', function(next) {
+  if (this.isModified('name') || !this.slug) {
+    const base = slugify(this.name || '', { lower: true, strict: true }).slice(0, 80);
+    const suffix = this._id ? String(this._id).slice(-6) : Date.now().toString().slice(-6);
+    this.slug = `${base}-${suffix}`;
+  }
+  next();
+});
 
 const Team = mongoose.model("Team", teamSchema);
 

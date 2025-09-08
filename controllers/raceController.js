@@ -59,7 +59,6 @@ const addRace = async (req, res) => {
 
     const raceData = { ...req.body };
 
-    // Ensure medicalTeam & participants are arrays
     if (raceData.medicalTeam && !Array.isArray(raceData.medicalTeam)) {
       try {
         raceData.medicalTeam =
@@ -108,6 +107,34 @@ const addRace = async (req, res) => {
       raceData.banner = url;
     } else if (raceData.banner === "null" || raceData.banner === "undefined") {
       raceData.banner = "";
+    }
+
+    // Handle BTS photos
+    if (req.files?.btsPhotos?.length) {
+      raceData.behindTheScenes = raceData.behindTheScenes || {};
+      raceData.behindTheScenes.photos = [];
+
+      for (const file of req.files.btsPhotos) {
+        const { url } = await uploadImageBufferToS3(
+          file.buffer,
+          file.originalname || "bts.jpg"
+        );
+        raceData.behindTheScenes.photos.push({
+          url,
+          filename: file.originalname,
+          uploadedAt: new Date(),
+        });
+      }
+    }
+
+    // Handle BTS videos
+    if (req.body.btsVideos) {
+      try {
+        raceData.behindTheScenes = raceData.behindTheScenes || {};
+        raceData.behindTheScenes.videos = JSON.parse(req.body.btsVideos);
+      } catch {
+        raceData.behindTheScenes.videos = [];
+      }
     }
 
     // Cast numeric fields sent as strings
@@ -527,6 +554,627 @@ const removeParticipant = async (req, res) => {
   }
 };
 
+const addBehindTheScenesPhoto = async (req, res) => {
+  try {
+    if (!req.user || req.user.role !== "Admin")
+      return res.status(403).json({ message: "Admins only." });
+
+    const { id } = req.params;
+    const incomingFile = req.file;
+
+    if (!incomingFile || !incomingFile.buffer) {
+      return res.status(400).json({ message: "Photo file is required." });
+    }
+
+    const { url, filename } = await uploadImageBufferToS3(
+      incomingFile.buffer,
+      incomingFile.originalname
+    );
+
+    const race = await Race.findById(id);
+    if (!race) return res.status(404).json({ message: "Race not found." });
+
+    race.behindTheScenes.photos.push({ url, filename });
+    await race.save();
+
+    res.status(200).json({
+      message: "Behind the scenes photo added.",
+      data: race.behindTheScenes.photos,
+    });
+  } catch (err) {
+    console.error("addBehindTheScenesPhoto error:", err);
+    res.status(500).json({ message: "Server error", error: err.message });
+  }
+};
+
+const deleteBehindTheScenesPhoto = async (req, res) => {
+  try {
+    if (!req.user || req.user.role !== "Admin")
+      return res.status(403).json({ message: "Admins only." });
+
+    const { id, photoId } = req.params;
+    console.log(photoId);
+    const race = await Race.findById(id);
+    if (!race) return res.status(404).json({ message: "Race not found." });
+
+    const photo = race.behindTheScenes.photos.id(photoId);
+    if (!photo) return res.status(404).json({ message: "Photo not found." });
+
+    await deleteS3ObjectByUrl(photo.url);
+    photo.deleteOne();
+    await race.save();
+
+    res.status(200).json({
+      message: "Behind the scenes photo deleted.",
+      data: race.behindTheScenes.photos,
+    });
+  } catch (err) {
+    console.error("deleteBehindTheScenesPhoto error:", err);
+    res.status(500).json({ message: "Server error", error: err.message });
+  }
+};
+
+const editBehindTheScenesPhoto = async (req, res) => {
+  try {
+    if (!req.user || req.user.role !== "Admin")
+      return res.status(403).json({ message: "Admins only." });
+
+    const { id, photoId } = req.params;
+    const incomingFile = req.file;
+
+    if (!incomingFile || !incomingFile.buffer) {
+      return res.status(400).json({ message: "New photo file required." });
+    }
+
+    const race = await Race.findById(id);
+    if (!race) return res.status(404).json({ message: "Race not found." });
+
+    const photo = race.behindTheScenes.photos.id(photoId);
+    if (!photo) return res.status(404).json({ message: "Photo not found." });
+
+    // Upload new file
+    const { url, filename } = await uploadImageBufferToS3(
+      incomingFile.buffer,
+      incomingFile.originalname
+    );
+
+    // Delete old photo from S3
+    await deleteS3ObjectByUrl(photo.url);
+
+    // Update photo entry
+    photo.url = url;
+    photo.filename = filename;
+    photo.uploadedAt = new Date();
+
+    await race.save();
+
+    res.status(200).json({
+      message: "Behind the scenes photo updated.",
+      data: photo,
+    });
+  } catch (err) {
+    console.error("editBehindTheScenesPhoto error:", err);
+    res.status(500).json({ message: "Server error", error: err.message });
+  }
+};
+
+const addBehindTheScenesVideo = async (req, res) => {
+  try {
+    if (!req.user || req.user.role !== "Admin")
+      return res.status(403).json({ message: "Admins only." });
+
+    const { id } = req.params;
+    const { platform, embedUrl } = req.body;
+
+    if (!embedUrl)
+      return res.status(400).json({ message: "Embed URL is required." });
+
+    const race = await Race.findById(id);
+    if (!race) return res.status(404).json({ message: "Race not found." });
+
+    race.behindTheScenes.videos.push({ platform, embedUrl });
+    await race.save();
+
+    res.status(200).json({
+      message: "Behind the scenes video added.",
+      data: race.behindTheScenes.videos,
+    });
+  } catch (err) {
+    console.error("addBehindTheScenesVideo error:", err);
+    res.status(500).json({ message: "Server error", error: err.message });
+  }
+};
+
+const deleteBehindTheScenesVideo = async (req, res) => {
+  try {
+    if (!req.user || req.user.role !== "Admin")
+      return res.status(403).json({ message: "Admins only." });
+
+    const { id, videoId } = req.params;
+    const race = await Race.findById(id);
+    if (!race) return res.status(404).json({ message: "Race not found." });
+
+    const video = race.behindTheScenes.videos.id(videoId);
+    if (!video) return res.status(404).json({ message: "Video not found." });
+
+    video.deleteOne();
+    await race.save();
+
+    res.status(200).json({
+      message: "Behind the scenes video deleted.",
+      data: race.behindTheScenes.videos,
+    });
+  } catch (err) {
+    console.error("deleteBehindTheScenesVideo error:", err);
+    res.status(500).json({ message: "Server error", error: err.message });
+  }
+};
+
+const editBehindTheScenesVideo = async (req, res) => {
+  try {
+    if (!req.user || req.user.role !== "Admin")
+      return res.status(403).json({ message: "Admins only." });
+
+    const { id, videoId } = req.params;
+    const { platform, embedUrl } = req.body;
+
+    const race = await Race.findById(id);
+    if (!race) return res.status(404).json({ message: "Race not found." });
+
+    const video = race.behindTheScenes.videos.id(videoId);
+    if (!video) return res.status(404).json({ message: "Video not found." });
+
+    video.platform = platform || video.platform;
+    video.embedUrl = embedUrl || video.embedUrl;
+    video.addedAt = new Date();
+
+    await race.save();
+
+    res.status(200).json({
+      message: "Behind the scenes video updated.",
+      data: video,
+    });
+  } catch (err) {
+    console.error("editBehindTheScenesVideo error:", err);
+    res.status(500).json({ message: "Server error", error: err.message });
+  }
+};
+
+const getBehindTheScenesMedia = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const race = await Race.findById(id).select("behindTheScenes");
+    if (!race) return res.status(404).json({ message: "Race not found." });
+
+    res.status(200).json({
+      message: "Behind the scenes media fetched successfully.",
+      data: race.behindTheScenes,
+    });
+  } catch (err) {
+    console.error("getBehindTheScenesMedia error:", err);
+    res.status(500).json({ message: "Server error", error: err.message });
+  }
+};
+
+//hero section controllers
+// Fetch race by id (PUBLIC - for individual race pages)
+const fetchRaceByIdPublic = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const race = await Race.findById(id)
+      .populate("participants.playerId", "name teamName")
+      .populate("participants.team", "name");
+
+    if (!race) {
+      return res.status(404).json({ message: "Race not found" });
+    }
+
+    res.status(200).json({
+      message: "Race fetched successfully",
+      data: race,
+    });
+  } catch (error) {
+    console.error("Fetch race by id error:", error);
+    res.status(500).json({
+      message: "Error fetching race",
+      error: error.message,
+    });
+  }
+};
+
+// Fetch latest upcoming race (PUBLIC)
+const fetchLatestRace = async (req, res) => {
+  try {
+    const now = new Date();
+
+    // Find the next upcoming race
+    let latestRace = await Race.findOne({
+      date: { $gte: now },
+    })
+      .populate("participants.playerId", "name teamName")
+      .populate("participants.team", "name")
+      .sort({ date: 1 });
+
+    // If no upcoming races, get the most recent one
+    if (!latestRace) {
+      latestRace = await Race.findOne()
+        .populate("participants.playerId", "name teamName")
+        .populate("participants.team", "name")
+        .sort({ date: -1 });
+    }
+
+    if (!latestRace) {
+      return res.status(404).json({
+        message: "No races found",
+      });
+    }
+
+    res.status(200).json({
+      message: "Latest race fetched successfully",
+      data: latestRace,
+    });
+  } catch (error) {
+    console.error("Fetch latest race error:", error);
+    res.status(500).json({
+      message: "Error fetching latest race",
+      error: error.message,
+    });
+  }
+};
+
+// Fetch all races (PUBLIC - for hero section)
+const fetchAllRacesPublic = async (req, res) => {
+  try {
+    const races = await Race.find()
+      .populate("participants.playerId", "name")
+      .populate("participants.team", "name")
+      .sort({ date: -1 });
+
+    res.status(200).json({
+      message: "Races fetched successfully",
+      data: races,
+    });
+  } catch (error) {
+    console.error("Fetch races error:", error);
+    res.status(500).json({
+      message: "Error fetching races",
+      error: error.message,
+    });
+  }
+};
+
+function computeRatingStats(ratings = []) {
+  const totalRatings = ratings.length;
+  const sum = ratings.reduce((s, r) => s + (Number(r.rating) || 0), 0);
+  const average = totalRatings > 0 ? sum / totalRatings : 0;
+
+  const ratingDistribution = {
+    5: ratings.filter((r) => Number(r.rating) === 5).length,
+    4: ratings.filter((r) => Number(r.rating) === 4).length,
+    3: ratings.filter((r) => Number(r.rating) === 3).length,
+    2: ratings.filter((r) => Number(r.rating) === 2).length,
+    1: ratings.filter((r) => Number(r.rating) === 1).length,
+  };
+
+  const ratingPercentages = {};
+  for (let i = 1; i <= 5; i++) {
+    ratingPercentages[i] =
+      totalRatings > 0
+        ? Math.round((ratingDistribution[i] / totalRatings) * 100)
+        : 0;
+  }
+
+  return {
+    averageRating: Math.round(average * 10) / 10,
+    totalRatings,
+    ratingDistribution,
+    ratingPercentages,
+  };
+}
+
+const fetchRaceWithDetails = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const race = await Race.findById(id)
+      .populate({
+        path: "fanRatings.userId",
+        select: "fullName profilePicture",
+        model: "Fan",
+      })
+      .populate({
+        path: "participants.playerId",
+        select: "profilePicture name fullName",
+        model: "Player",
+      })
+      .populate({
+        path: "participants.team",
+        select: "medicalTeam name",
+        model: "Team",
+      })
+      .lean();
+
+    if (!race) {
+      return res.status(404).json({ message: "Race not found." });
+    }
+
+    // Normalize participants
+    race.participants = (race.participants || []).map((p) => {
+      const playerObj = p.playerId || p.player || null;
+      const safePlayer = playerObj
+        ? {
+            _id: playerObj._id,
+            profilePicture: playerObj.profilePicture || null,
+            name: playerObj.name || playerObj.fullName || p.playerName || "",
+          }
+        : {
+            _id: null,
+            profilePicture: null,
+            name: p.playerName || "",
+          };
+
+      const teamObj = p.team || null;
+      const safeTeam = teamObj
+        ? {
+            _id: teamObj._id,
+            name: teamObj.name || p.teamName || "",
+            medicalTeam: Array.isArray(teamObj.medicalTeam)
+              ? teamObj.medicalTeam
+              : [],
+          }
+        : null;
+
+      return {
+        ...p,
+        player: safePlayer,
+        team: safeTeam,
+      };
+    });
+
+    // Calculate rating stats
+    const stats = computeRatingStats(race.fanRatings || []);
+
+    return res.status(200).json({
+      message: "Race details fetched successfully.",
+      data: {
+        ...race,
+        ...stats,
+      },
+    });
+  } catch (error) {
+    console.error("Error fetching race details:", error);
+    return res
+      .status(500)
+      .json({ message: "Server error", error: error.message });
+  }
+};
+
+// Add rating and comment to a race
+const addRaceRating = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const userIdFromReq = req.user?.id || req.user?._id || req.user?.userId;
+    const userIdFromBody = req.body?.userId || req.body?.fan || req.body?.fanId;
+    const userId = userIdFromReq || userIdFromBody;
+
+    console.log("Adding race rating:", {
+      body: req.body,
+      userId,
+      userFromReq: !!req.user,
+    });
+
+    if (!userId)
+      return res
+        .status(401)
+        .json({ message: "Authentication required to submit rating." });
+
+    const { rating, comment } = req.body;
+    if (!rating || rating < 1 || rating > 5) {
+      return res
+        .status(400)
+        .json({ message: "Rating must be between 1 and 5." });
+    }
+
+    if (!mongoose.isValidObjectId(id))
+      return res.status(400).json({ message: "Invalid race id." });
+    if (!mongoose.isValidObjectId(userId))
+      return res.status(400).json({ message: "Invalid userId." });
+
+    const uidStr = String(userId);
+
+    // 1) Try to update an existing rating atomically
+    const updatedIfExists = await Race.findOneAndUpdate(
+      { _id: id, "fanRatings.userId": uidStr },
+      {
+        $set: {
+          "fanRatings.$.rating": rating,
+          "fanRatings.$.comment": comment || "",
+          "fanRatings.$.updatedAt": new Date(),
+        },
+      },
+      { new: true }
+    ).populate({
+      path: "fanRatings.userId",
+      select: "fullName profilePicture",
+    });
+
+    if (updatedIfExists) {
+      return res.status(200).json({
+        message: "Rating updated successfully.",
+        data: updatedIfExists,
+      });
+    }
+
+    // 2) Otherwise push a new rating (atomic $push)
+    const newRating = {
+      userId: new mongoose.Types.ObjectId(uidStr),
+      rating,
+      comment: comment || "",
+      createdAt: new Date(),
+    };
+
+    const updatedDoc = await Race.findByIdAndUpdate(
+      id,
+      { $push: { fanRatings: newRating } },
+      { new: true }
+    ).populate({
+      path: "fanRatings.userId",
+      select: "fullName profilePicture",
+    });
+
+    if (!updatedDoc)
+      return res.status(404).json({ message: "Race not found." });
+
+    return res.status(201).json({
+      message: "Rating added successfully.",
+      data: updatedDoc,
+    });
+  } catch (error) {
+    console.error("Error adding race rating:", error);
+    if (error.name === "ValidationError") {
+      return res.status(400).json({
+        message: "Validation error",
+        error: error.message,
+        details: error.errors,
+      });
+    }
+    return res
+      .status(500)
+      .json({ message: "Server error", error: error.message });
+  }
+};
+
+const getRaceRatings = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const race = await Race.findById(id)
+      .populate({
+        path: "fanRatings.userId",
+        select: "fullName profilePicture",
+        model: "Fan",
+      })
+      .select("fanRatings");
+
+    if (!race) {
+      return res.status(404).json({ message: "Race not found." });
+    }
+
+    // Sort ratings by newest first
+    const sortedRatings = race.fanRatings.sort(
+      (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
+    );
+
+    res.status(200).json({
+      message: "Race ratings fetched successfully.",
+      data: sortedRatings,
+    });
+  } catch (error) {
+    console.error("Error fetching race ratings:", error);
+    res.status(500).json({ message: "Server error", error: error.message });
+  }
+};
+
+// Toggle vote for a race
+const toggleRaceVote = async (req, res) => {
+  try {
+    const { id: raceId } = req.params;
+    const userIdFromReq = req.user?.id || req.user?._id || req.user?.userId;
+    const userId = userIdFromReq;
+
+    if (!userId) {
+      return res.status(401).json({
+        message: "Authentication required to vote.",
+      });
+    }
+
+    if (!mongoose.isValidObjectId(raceId)) {
+      return res.status(400).json({ message: "Invalid race id." });
+    }
+
+    // Find the race
+    const race = await Race.findById(raceId);
+    if (!race) {
+      return res.status(404).json({ message: "Race not found." });
+    }
+
+    // Check if user already voted
+    const existingVoteIndex = race.votes
+      ? race.votes.findIndex((vote) => String(vote.userId) === String(userId))
+      : -1;
+
+    let userVoted = false;
+    let voteCount = race.votes ? race.votes.length : 0;
+
+    if (existingVoteIndex > -1) {
+      // Remove existing vote
+      race.votes.splice(existingVoteIndex, 1);
+      voteCount--;
+    } else {
+      // Add new vote
+      if (!race.votes) race.votes = [];
+      race.votes.push({
+        userId: new mongoose.Types.ObjectId(userId),
+        createdAt: new Date(),
+      });
+      voteCount++;
+      userVoted = true;
+    }
+
+    await race.save();
+
+    return res.status(200).json({
+      message: userVoted
+        ? "Vote added successfully."
+        : "Vote removed successfully.",
+      data: {
+        userVoted,
+        voteCount,
+      },
+    });
+  } catch (error) {
+    console.error("Toggle race vote error:", error);
+    return res.status(500).json({
+      message: "Server error",
+      error: error.message,
+    });
+  }
+};
+
+// Get race votes
+const getRaceVotes = async (req, res) => {
+  try {
+    const { id: raceId } = req.params;
+
+    if (!mongoose.isValidObjectId(raceId)) {
+      return res.status(400).json({ message: "Invalid race id." });
+    }
+
+    const race = await Race.findById(raceId)
+      .populate("votes.userId", "fullName profilePicture")
+      .select("votes");
+
+    if (!race) {
+      return res.status(404).json({ message: "Race not found." });
+    }
+
+    return res.status(200).json({
+      message: "Race votes fetched successfully.",
+      data: {
+        voteCount: race.votes ? race.votes.length : 0,
+        votes: race.votes || [],
+      },
+    });
+  } catch (error) {
+    console.error("Get race votes error:", error);
+    return res.status(500).json({
+      message: "Server error",
+      error: error.message,
+    });
+  }
+};
+
 export {
   addRace,
   fetchRaces,
@@ -537,4 +1185,19 @@ export {
   removeMedicalMember,
   addParticipant,
   removeParticipant,
+  fetchAllRacesPublic,
+  fetchLatestRace,
+  fetchRaceByIdPublic,
+  getRaceRatings,
+  addRaceRating,
+  fetchRaceWithDetails,
+  addBehindTheScenesPhoto,
+  deleteBehindTheScenesPhoto,
+  editBehindTheScenesPhoto,
+  addBehindTheScenesVideo,
+  deleteBehindTheScenesVideo,
+  editBehindTheScenesVideo,
+  getBehindTheScenesMedia,
+  toggleRaceVote,
+  getRaceVotes,
 };

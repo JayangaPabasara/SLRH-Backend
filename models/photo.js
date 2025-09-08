@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import slugify from "slugify";
 
 const photoGallerySchema = new mongoose.Schema(
   {
@@ -20,6 +21,10 @@ const photoGallerySchema = new mongoose.Schema(
         filename: {
           type: String,
           required: false,
+        },
+        highlight: {
+          type: Boolean,
+          default: false,
         },
         uploadedAt: {
           type: Date,
@@ -50,6 +55,19 @@ const photoGallerySchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+photoGallerySchema.index({ title: "text", description: "text" });
+
+photoGallerySchema.add({ slug: { type: String, index: true } });
+
+photoGallerySchema.pre('save', function(next) {
+  if (this.isModified('name') || !this.slug) {
+    const base = slugify(this.name || '', { lower: true, strict: true }).slice(0, 80);
+    const suffix = this._id ? String(this._id).slice(-6) : Date.now().toString().slice(-6);
+    this.slug = `${base}-${suffix}`;
+  }
+  next();
+});
 
 const PhotoGallery = mongoose.model("PhotoGallery", photoGallerySchema);
 export default PhotoGallery;

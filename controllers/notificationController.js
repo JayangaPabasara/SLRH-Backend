@@ -317,10 +317,36 @@ const editNotification = async (req, res) => {
   }
 };
 
+const sendNotification = async ({ to, race }) => {
+  const subject = `🏎️ Reminder: ${race.name} is starting soon!`;
+  const text = `Hello,
+
+You requested a reminder for the upcoming race.
+
+🏁 Race: ${race.name}
+📅 Date: ${race.date}
+⏰ Time: ${race.startTime}
+📍 Location: ${race.location}
+
+We’ll see you at the race! 🚦
+
+- Racing App Team
+`;
+
+  try {
+    await sendEmail({ to, subject, text });
+    console.log(`Notification email sent to ${to}`);
+  } catch (error) {
+    console.error("Error sending notification:", error);
+    throw error;
+  }
+};
+
 export {
   createNotification,
   getAllNotifications,
   toggleNotificationStatus,
+  sendNotification,
   deleteNotification,
   publishScheduledNotifications,
   fetchSingleNotification,

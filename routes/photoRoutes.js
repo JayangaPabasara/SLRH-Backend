@@ -7,6 +7,8 @@ import {
   deleteImageFromGallery,
   replaceImageInGallery,
   addSinglePhotoToGallery,
+  getPublicGalleries,
+  getHighlightPhotos,
 } from "../controllers/photoController.js";
 import authMiddleware from "../middleware/authMiddleware.js";
 import upload from "../middleware/uploadMiddleware.js";
@@ -39,5 +41,9 @@ photoRouter.put(
   upload.single("image"),
   replaceImageInGallery
 );
+
+//public routes
+photoRouter.get("/public", getPublicGalleries);
+photoRouter.get("/public/highlight", getHighlightPhotos);
 
 export default photoRouter;
