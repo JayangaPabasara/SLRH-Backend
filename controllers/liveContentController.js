@@ -1,4 +1,5 @@
 import LiveCoverage from "../models/liveCoverage.js";
+import Race from "../models/race.js";
 
 // Add a live stream
 const addStream = async (req, res) => {
