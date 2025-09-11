@@ -32,7 +32,7 @@ dotenv.config();
 const app = express();
 const server = http.createServer(app);
 
-// IMPORTANT: declare HOST and PORT before using them
+// declare HOST and PORT before using them
 const PORT = process.env.PORT || 8080;
 const HOST = "0.0.0.0";
 
@@ -54,6 +54,23 @@ app.use(
 
 app.get("/", (req, res) => {
   res.status(200).json({ status: "ok" });
+});
+
+// Socket.IO status endpoint
+app.get('/socket-status', (req, res) => {
+  const rooms = [];
+  io.sockets.adapter.rooms.forEach((sockets, room) => {
+    rooms.push({
+      room: room,
+      connections: sockets.size
+    });
+  });
+  
+  res.status(200).json({
+    totalConnections: io.engine.clientsCount,
+    rooms: rooms,
+    timestamp: new Date().toISOString()
+  });
 });
 
 // Routes
@@ -84,7 +101,7 @@ server.listen(PORT, HOST, () => {
   console.log(`Server running on ${HOST}:${PORT}`);
 });
 
-// Connect to DB asynchronously (don't block the listen)
+// Connect to DB asynchronously
 mongoose
   .connect(process.env.MONGODB_URI)
   .then(() => console.log("MongoDB Connected"))
